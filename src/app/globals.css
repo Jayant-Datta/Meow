@@ -1,0 +1,130 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #09090b;
+  --foreground: #f4f4f5;
+  --border-color: #27272a;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #09090b;
+}
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* Markdown styling inside assistant responses */
+.prose-dark h1,
+.prose-dark h2,
+.prose-dark h3 {
+  color: #fafafa;
+  font-weight: 600;
+  margin-top: 0.9rem;
+  margin-bottom: 0.4rem;
+}
+.prose-dark h1 {
+  font-size: 1.05rem;
+}
+.prose-dark h2 {
+  font-size: 0.975rem;
+}
+.prose-dark h3 {
+  font-size: 0.9rem;
+}
+.prose-dark p {
+  margin-bottom: 0.65rem;
+  line-height: 1.625;
+}
+.prose-dark p:last-child {
+  margin-bottom: 0;
+}
+.prose-dark ul {
+  list-style-type: disc;
+  margin-left: 1.25rem;
+  margin-bottom: 0.65rem;
+}
+.prose-dark ol {
+  list-style-type: decimal;
+  margin-left: 1.25rem;
+  margin-bottom: 0.65rem;
+}
+.prose-dark li {
+  margin-bottom: 0.25rem;
+  line-height: 1.55;
+}
+.prose-dark strong {
+  color: #fafafa;
+  font-weight: 600;
+}
+.prose-dark code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background-color: #18181b;
+  border: 1px solid #27272a;
+  padding: 0.15rem 0.35rem;
+  border-radius: 0.25rem;
+  font-size: 0.85em;
+  color: #38bdf8;
+}
+.prose-dark pre {
+  background-color: #121215;
+  border: 1px solid #27272a;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+}
+.prose-dark pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #e4e4e7;
+}
+.prose-dark a {
+  color: #60a5fa;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-dark a:hover {
+  color: #93c5fd;
+}
+.prose-dark table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 0.8rem;
+}
+.prose-dark th,
+.prose-dark td {
+  border: 1px solid #27272a;
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+.prose-dark th {
+  background-color: #18181b;
+  color: #fafafa;
+  font-weight: 600;
+}
+.prose-dark blockquote {
+  border-left: 3px solid #6366f1;
+  padding-left: 0.75rem;
+  color: #a1a1aa;
+  margin: 0.65rem 0;
+}
