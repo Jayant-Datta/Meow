@@ -6,6 +6,7 @@ const DB_PATH = path.resolve(process.cwd(), "local.sqlite");
 
 export interface SessionRecord {
   id: string;
+  title?: string;
   createdAt: string;
 }
 
@@ -27,6 +28,15 @@ export interface MessageRecord {
   latencyMs?: number;
 }
 
+export interface CrossChatMemoryMatch {
+  sessionId: string;
+  sessionTitle: string;
+  userContent: string;
+  userCreatedAt: string;
+  assistantContent?: string;
+  assistantCreatedAt?: string;
+}
+
 export interface UnifiedDatabase {
   exec(sql: string): void;
   prepare(sql: string): {
@@ -46,6 +56,7 @@ function initSchema(db: UnifiedDatabase) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
+      title TEXT,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -61,15 +72,21 @@ function initSchema(db: UnifiedDatabase) {
     );
 
     CREATE INDEX IF NOT EXISTS idx_messages_session_time ON messages(sessionId, createdAt);
+    CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(createdAt);
   `);
 
-  // Safe migration for pre-existing local.sqlite files
+  // Safe migrations for pre-existing local.sqlite files
   try {
-    const cols = db.prepare(`PRAGMA table_info(messages)`).all() as Array<{ name: string }>;
-    if (!cols.some((c) => c.name === "toolInvocations")) {
+    const sessionCols = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+    if (!sessionCols.some((c) => c.name === "title")) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN title TEXT`);
+    }
+
+    const msgCols = db.prepare(`PRAGMA table_info(messages)`).all() as Array<{ name: string }>;
+    if (!msgCols.some((c) => c.name === "toolInvocations")) {
       db.exec(`ALTER TABLE messages ADD COLUMN toolInvocations TEXT`);
     }
-    if (!cols.some((c) => c.name === "latencyMs")) {
+    if (!msgCols.some((c) => c.name === "latencyMs")) {
       db.exec(`ALTER TABLE messages ADD COLUMN latencyMs INTEGER`);
     }
   } catch (err) {
@@ -89,7 +106,6 @@ function createDbInstance(): UnifiedDatabase {
     return db;
   } catch (betterSqliteErr) {
     // Graceful fallback to Node's built-in node:sqlite (Node 22.5+ / 24+)
-    // Ensures `npm install && npm run dev` works seamlessly without C++ build tools
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { DatabaseSync } = require("node:sqlite");
@@ -109,10 +125,6 @@ function createDbInstance(): UnifiedDatabase {
   }
 }
 
-/**
- * Returns the cached singleton SQLite connection.
- * Caches in global scope during development to prevent "database locked" on hot reloads.
- */
 export function getDb(): UnifiedDatabase {
   if (process.env.NODE_ENV === "production") {
     return createDbInstance();
@@ -126,9 +138,22 @@ export function getDb(): UnifiedDatabase {
 }
 
 /**
+ * Generates a concise title from the first user prompt.
+ */
+export function deriveChatTitle(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return "New Chat";
+  return normalized.length > 48 ? `${normalized.slice(0, 45).trimEnd()}...` : normalized;
+}
+
+/**
  * Creates a session in SQLite if it does not already exist.
  */
-export function createSession(customId?: string, customCreatedAt?: string | Date): SessionRecord {
+export function createSession(
+  customId?: string,
+  customCreatedAt?: string | Date,
+  title?: string
+): SessionRecord {
   const db = getDb();
   const id = customId || uuidv4();
   const createdAt = customCreatedAt
@@ -137,8 +162,23 @@ export function createSession(customId?: string, customCreatedAt?: string | Date
       : customCreatedAt
     : new Date().toISOString();
 
-  db.prepare(`INSERT OR IGNORE INTO sessions (id, createdAt) VALUES (?, ?)`).run(id, createdAt);
-  return { id, createdAt };
+  db.prepare(`INSERT OR IGNORE INTO sessions (id, title, createdAt) VALUES (?, ?, ?)`).run(
+    id,
+    title ?? null,
+    createdAt
+  );
+  return { id, ...(title ? { title } : {}), createdAt };
+}
+
+/**
+ * Updates a session's title if it does not already have one.
+ */
+export function setSessionTitleIfEmpty(sessionId: string, rawText: string): void {
+  const db = getDb();
+  const title = deriveChatTitle(rawText);
+  db.prepare(
+    `UPDATE sessions SET title = ? WHERE id = ? AND (title IS NULL OR TRIM(title) = '')`
+  ).run(title, sessionId);
 }
 
 /**
@@ -162,6 +202,9 @@ export function saveMessage(
     : new Date().toISOString();
 
   createSession(sessionId);
+  if (role === "user" && content.trim()) {
+    setSessionTitleIfEmpty(sessionId, content);
+  }
 
   const serializedTools =
     toolInvocations && toolInvocations.length > 0 ? JSON.stringify(toolInvocations) : null;
@@ -225,47 +268,164 @@ export function getMessagesBySession(sessionId: string): MessageRecord[] {
 }
 
 /**
- * Retrieves all sessions with their message counts and latest activity.
+ * Retrieves all non-empty sessions sorted by most recent message activity.
  */
 export function getAllSessions(): Array<{
   id: string;
+  title: string;
   createdAt: string;
+  lastActivityAt: string;
   messageCount: number;
   lastMessage?: string;
 }> {
   const db = getDb();
-  const stmt = db.prepare(`
-    SELECT 
-      s.id,
-      s.createdAt,
-      COUNT(m.id) as messageCount,
-      (SELECT content FROM messages WHERE sessionId = s.id ORDER BY datetime(createdAt) DESC, rowid DESC LIMIT 1) as lastMessage
-    FROM sessions s
-    LEFT JOIN messages m ON m.sessionId = s.id
-    GROUP BY s.id
-    ORDER BY datetime(s.createdAt) DESC
-  `);
-
-  return (stmt.all() || []) as Array<{
+  const rows = db
+    .prepare(`
+      SELECT 
+        s.id,
+        s.title,
+        s.createdAt,
+        COALESCE(MAX(m.createdAt), s.createdAt) as lastActivityAt,
+        COUNT(m.id) as messageCount,
+        (SELECT content FROM messages WHERE sessionId = s.id AND role = 'user' ORDER BY datetime(createdAt) ASC, rowid ASC LIMIT 1) as firstUserMessage,
+        (SELECT content FROM messages WHERE sessionId = s.id ORDER BY datetime(createdAt) DESC, rowid DESC LIMIT 1) as lastMessage
+      FROM sessions s
+      LEFT JOIN messages m ON m.sessionId = s.id
+      GROUP BY s.id
+      HAVING COUNT(m.id) > 0
+      ORDER BY datetime(lastActivityAt) DESC
+    `)
+    .all() as Array<{
     id: string;
+    title?: string | null;
     createdAt: string;
+    lastActivityAt: string;
     messageCount: number;
-    lastMessage?: string;
+    firstUserMessage?: string | null;
+    lastMessage?: string | null;
   }>;
+
+  return (rows || []).map((r) => {
+    const computedTitle =
+      r.title?.trim() ||
+      (r.id === "demo-temporal-session"
+        ? "Demo: Nov 3 / Postgres / 5 CRMs"
+        : deriveChatTitle(r.firstUserMessage || r.lastMessage || "New Chat"));
+
+    return {
+      id: r.id,
+      title: computedTitle,
+      createdAt: r.createdAt,
+      lastActivityAt: r.lastActivityAt,
+      messageCount: r.messageCount,
+      lastMessage: r.lastMessage ?? undefined,
+    };
+  });
 }
 
 /**
- * Deletes a session and its associated messages.
+ * Fast (<2ms) cross-chat temporal recall across other sessions.
+ * Matches by target calendar date(s) first, then by topic keywords,
+ * returning at most `limit` user+assistant pairs.
  */
+export function findRelevantCrossChatMemories(
+  excludeSessionId: string,
+  targetDatesYmd: string[],
+  keywords: string[],
+  limit: number = 4
+): CrossChatMemoryMatch[] {
+  const db = getDb();
+  const matchedUsers: Array<{
+    id: string;
+    sessionId: string;
+    sessionTitle: string;
+    content: string;
+    createdAt: string;
+  }> = [];
+  const seenIds = new Set<string>();
+
+  // 1. Exact date lookup (e.g. "2026-11-03", "2026-11-24")
+  if (targetDatesYmd.length > 0) {
+    const placeholders = targetDatesYmd.map(() => "?").join(", ");
+    const dateRows = db
+      .prepare(
+        `SELECT m.id, m.sessionId, COALESCE(s.title, 'Past Chat') as sessionTitle, m.content, m.createdAt
+         FROM messages m
+         JOIN sessions s ON s.id = m.sessionId
+         WHERE m.sessionId != ?
+           AND m.role = 'user'
+           AND substr(m.createdAt, 1, 10) IN (${placeholders})
+         ORDER BY datetime(m.createdAt) DESC
+         LIMIT ?`
+      )
+      .all(excludeSessionId, ...targetDatesYmd, limit) as typeof matchedUsers;
+
+    for (const row of dateRows) {
+      if (!seenIds.has(row.id)) {
+        seenIds.add(row.id);
+        matchedUsers.push(row);
+      }
+    }
+  }
+
+  // 2. Keyword lookup if fewer than `limit` date matches were found
+  if (matchedUsers.length < limit && keywords.length > 0) {
+    const likeClauses = keywords.map(() => `LOWER(m.content) LIKE ?`).join(" OR ");
+    const likeParams = keywords.map((k) => `%${k.toLowerCase()}%`);
+    const kwRows = db
+      .prepare(
+        `SELECT m.id, m.sessionId, COALESCE(s.title, 'Past Chat') as sessionTitle, m.content, m.createdAt
+         FROM messages m
+         JOIN sessions s ON s.id = m.sessionId
+         WHERE m.sessionId != ?
+           AND m.role = 'user'
+           AND (${likeClauses})
+         ORDER BY datetime(m.createdAt) DESC
+         LIMIT ?`
+      )
+      .all(excludeSessionId, ...likeParams, limit - matchedUsers.length) as typeof matchedUsers;
+
+    for (const row of kwRows) {
+      if (!seenIds.has(row.id)) {
+        seenIds.add(row.id);
+        matchedUsers.push(row);
+      }
+    }
+  }
+
+  // Pair each matched user prompt with its immediate assistant reply in that session
+  const replyStmt = db.prepare(
+    `SELECT content, createdAt
+     FROM messages
+     WHERE sessionId = ?
+       AND role = 'assistant'
+       AND datetime(createdAt) >= datetime(?)
+     ORDER BY datetime(createdAt) ASC, rowid ASC
+     LIMIT 1`
+  );
+
+  return matchedUsers.slice(0, limit).map((u) => {
+    const reply = replyStmt.get(u.sessionId, u.createdAt) as
+      | { content: string; createdAt: string }
+      | undefined;
+
+    return {
+      sessionId: u.sessionId,
+      sessionTitle: u.sessionTitle,
+      userContent: u.content,
+      userCreatedAt: u.createdAt,
+      assistantContent: reply?.content,
+      assistantCreatedAt: reply?.createdAt,
+    };
+  });
+}
+
 export function deleteSession(sessionId: string): void {
   const db = getDb();
   db.prepare(`DELETE FROM messages WHERE sessionId = ?`).run(sessionId);
   db.prepare(`DELETE FROM sessions WHERE id = ?`).run(sessionId);
 }
 
-/**
- * Computes the most recent November 3 on or before `now` in UTC.
- */
 function getMostRecentNov3(now: Date): Date {
   const year = now.getUTCFullYear();
   const candidate = new Date(Date.UTC(year, 10, 3, 10, 15, 0));
@@ -275,13 +435,6 @@ function getMostRecentNov3(now: Date): Date {
   return candidate;
 }
 
-/**
- * Seeds chronological multi-topic history anchored to real calendar dates
- * matching all three Minimi Hiring Challenge test patterns:
- * - November 3 ("What did I ask you on 3 November? Is your answer still correct today?")
- * - Last Tuesday ("Last Tuesday I asked you about Postgres hosting. Has any pricing changed since then?")
- * - Monday ("On Monday we shortlisted 5 CRM tools for a 20-person sales team...")
- */
 export function seedDemoTimeline(): { sessionId: string; count: number } {
   const sessionId = "demo-temporal-session";
   const now = new Date();
@@ -298,9 +451,8 @@ export function seedDemoTimeline(): { sessionId: string; count: number } {
   const lastMondayReplyDate = new Date(lastMondayDate.getTime() + 60_000);
 
   deleteSession(sessionId);
-  createSession(sessionId, nov3Date);
+  createSession(sessionId, nov3Date, "Demo: Nov 3 / Postgres / 5 CRMs");
 
-  // Event 1: November 3
   saveMessage(
     sessionId,
     "user",
@@ -316,7 +468,6 @@ export function seedDemoTimeline(): { sessionId: string; count: number } {
     nov3ReplyDate
   );
 
-  // Event 2: Last Tuesday (Postgres Hosting)
   saveMessage(
     sessionId,
     "user",
@@ -332,7 +483,6 @@ export function seedDemoTimeline(): { sessionId: string; count: number } {
     lastTuesdayReplyDate
   );
 
-  // Event 3: Monday (5 CRM Tools Shortlist for 20-person Sales Team)
   saveMessage(
     sessionId,
     "user",

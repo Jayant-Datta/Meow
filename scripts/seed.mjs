@@ -20,6 +20,7 @@ try {
 db.exec(`
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
+    title TEXT,
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -35,9 +36,14 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_messages_session_time ON messages(sessionId, createdAt);
+  CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(createdAt);
 `);
 
 try {
+  const sessionCols = db.prepare(`PRAGMA table_info(sessions)`).all();
+  if (!sessionCols.some((c) => c.name === "title")) {
+    db.exec(`ALTER TABLE sessions ADD COLUMN title TEXT`);
+  }
   const cols = db.prepare(`PRAGMA table_info(messages)`).all();
   if (!cols.some((c) => c.name === "toolInvocations")) {
     db.exec(`ALTER TABLE messages ADD COLUMN toolInvocations TEXT`);
@@ -70,8 +76,9 @@ lastMondayDate.setUTCHours(11, 0, 0, 0);
 db.prepare(`DELETE FROM messages WHERE sessionId = ?`).run(sessionId);
 db.prepare(`DELETE FROM sessions WHERE id = ?`).run(sessionId);
 
-db.prepare(`INSERT INTO sessions (id, createdAt) VALUES (?, ?)`).run(
+db.prepare(`INSERT INTO sessions (id, title, createdAt) VALUES (?, ?, ?)`).run(
   sessionId,
+  "Demo: Nov 3 / Postgres / 5 CRMs",
   nov3Date.toISOString()
 );
 

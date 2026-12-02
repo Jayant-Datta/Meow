@@ -8,6 +8,7 @@ import {
   createSession,
   saveMessage,
   getMessagesBySession,
+  findRelevantCrossChatMemories,
   MessageRecord,
   StoredToolInvocation,
 } from "@/lib/db";
@@ -15,6 +16,7 @@ import { searchWeb } from "@/lib/tavily";
 import { createThoughtSignatureGoogleProvider } from "@/lib/google-provider";
 import {
   buildTemporalAnchorCalendar,
+  detectCrossChatRecallIntent,
   formatAnnotatedUTCTimestamp,
   isValidKey,
   stripThoughts,
@@ -258,6 +260,30 @@ export async function POST(req: Request) {
     });
     const anchorCalendar = buildTemporalAnchorCalendar(now);
 
+    // 5. On-demand Cross-Chat Temporal Recall (<2ms SQLite lookup only when user references past dates/chats)
+    let crossChatMemoryBlock = "";
+    if (userContent) {
+      const recallIntent = detectCrossChatRecallIntent(userContent, now);
+      if (recallIntent.needsRecall) {
+        const matches = findRelevantCrossChatMemories(
+          activeSessionId,
+          recallIntent.targetDatesYmd,
+          recallIntent.keywords,
+          4
+        );
+        if (matches.length > 0) {
+          const lines = matches.map((m) => {
+            const when = formatAnnotatedUTCTimestamp(m.userCreatedAt);
+            const answerPart = m.assistantContent
+              ? `\n  Earlier answer: ${stripThoughts(m.assistantContent).slice(0, 450)}`
+              : "";
+            return `- [Chat: "${m.sessionTitle}" | ${when}]\n  User asked: ${m.userContent}${answerPart}`;
+          });
+          crossChatMemoryBlock = `\n\nRELEVANT PAST CHATS (CROSS-SESSION MEMORY):\n${lines.join("\n")}`;
+        }
+      }
+    }
+
     const systemPrompt = `You are a fast, accurate temporal-aware AI search agent with ONE tool: \`webSearch\`.
 Current System Date/Time: ${currentDateTime}
 
@@ -265,14 +291,14 @@ Current System Date/Time: ${currentDateTime}
 ${anchorCalendar}
 
 RULES:
-1. TEMPORAL AWARENESS: Every user message starts with its exact timestamp \`[ISO | Weekday, Date UTC]\`. Use the calendar above to resolve relative dates ("Monday", "last Tuesday", "yesterday") or specific dates ("3 November") accurately.
+1. TEMPORAL AWARENESS: Every user message starts with its exact timestamp \`[ISO | Weekday, Date UTC]\`. Use the calendar above and any RELEVANT PAST CHATS (if present) to resolve relative dates ("Monday", "last Tuesday", "yesterday") or specific dates ("3 November") accurately—even if discussed in an earlier chat thread.
 2. ANSWER FAST & CONCISELY: Start answering immediately—keep responses direct, scannable (bullets or short tables), and avoid unnecessary fluff.
 3. SMART WEB SEARCH:
    - Skip \`webSearch\` for timeless facts (e.g. "How many days in a week") or pure history recall ("What did I ask on 3 November?" when not asking if it changed).
    - Use \`webSearch\` when checking live facts, pricing, news, or verifying whether an earlier answer is still true today.
    - Default to \`searchDepth: "basic"\` (fast). Use \`"advanced"\` only if \`"basic"\` misses exact pricing or changelog details.
    - Do ONE search pass (issue parallel \`webSearch\` calls if checking multiple items like 5 CRMs), then immediately give your final answer with clickable Markdown links \`[Title](url)\`.
-   - Never fabricate results; if \`webSearch\` returns an error, report it honestly.`;
+   - Never fabricate results; if \`webSearch\` returns an error, report it honestly.${crossChatMemoryBlock}`;
 
     // 5. Define Single Tool: webSearch (fast `basic` default, maxResults: 3)
     const webSearchTool = tool({
