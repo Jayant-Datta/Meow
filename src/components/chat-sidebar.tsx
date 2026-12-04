@@ -18,6 +18,7 @@ interface ChatSidebarProps {
   sessions: SidebarSessionMeta[];
   currentSessionId: string;
   isOpen: boolean;
+  allowMobileDrawer?: boolean;
   timeZone?: string;
   onCloseMobile: () => void;
   onToggleDesktop: () => void;
@@ -46,6 +47,7 @@ export function ChatSidebar({
   sessions,
   currentSessionId,
   isOpen,
+  allowMobileDrawer = true,
   timeZone = "UTC",
   onCloseMobile,
   onToggleDesktop,
@@ -355,7 +357,7 @@ export function ChatSidebar({
       </div>
 
       {/* Mobile slide-over drawer */}
-      {isOpen && (
+      {allowMobileDrawer && isOpen && (
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div
             onClick={onCloseMobile}

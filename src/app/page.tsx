@@ -1,6 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  memo,
+} from "react";
 import { useChat } from "ai/react";
 import type { Message } from "ai";
 import ReactMarkdown from "react-markdown";
@@ -38,9 +46,14 @@ import {
   PawPrintIcon,
   CatThinkingTail,
 } from "@/components/cat-icons";
+import { MeowIntroSplash, IntroPhase } from "@/components/meow-intro-splash";
 import { extractThoughts } from "@/lib/temporal";
 import { getYmdInTimeZone } from "@/lib/temporal/calendar";
 import { detectExactDateRecallIntent } from "@/lib/temporal/intent";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+const INTRO_STORAGE_KEY = "meow-intro-seen";
+type LandingDelayStyle = React.CSSProperties & { "--land-delay"?: string };
 
 const GITA_QUOTES = [
   {
@@ -686,6 +699,7 @@ export default function ChatPage() {
   const [sessionId, setSessionId] = useState<string>("");
   const [sessions, setSessions] = useState<SidebarSessionMeta[]>([]);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [isViewportReady, setIsViewportReady] = useState<boolean>(false);
   const [loadingSession, setLoadingSession] = useState<boolean>(false);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [nowDate, setNowDate] = useState<Date | null>(null);
@@ -707,13 +721,17 @@ export default function ChatPage() {
   const [messageCompletedAt, setMessageCompletedAt] = useState<Record<string, Date>>({});
   const [stoppedAssistantIds, setStoppedAssistantIds] = useState<Record<string, true>>({});
   const [stoppedAfterUserIds, setStoppedAfterUserIds] = useState<Record<string, true>>({});
+  const [introPhase, setIntroPhase] = useState<IntroPhase>("done");
+  const [introPlayedOnMount, setIntroPlayedOnMount] = useState<boolean>(false);
 
   const mainScrollRef = useRef<HTMLElement>(null);
   const innerContentRef = useRef<HTMLDivElement>(null);
   const lastUserTurnRef = useRef<HTMLDivElement>(null);
   const bottomSentinelRef = useRef<HTMLDivElement>(null);
+  const welcomeCatRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const introTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const hasActiveTurnRef = useRef<boolean>(false);
   hasActiveTurnRef.current = hasActiveTurn;
   const programmaticScrollUntilRef = useRef<number>(0);
@@ -723,6 +741,61 @@ export default function ChatPage() {
   const activeSessionRef = useRef<string>("");
   const skipNextHistoryFetchRef = useRef<boolean>(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearIntroTimers = useCallback(() => {
+    for (const t of introTimersRef.current) clearTimeout(t);
+    introTimersRef.current = [];
+  }, []);
+
+  const handleSkipIntro = useCallback(() => {
+    clearIntroTimers();
+    try {
+      sessionStorage.setItem(INTRO_STORAGE_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+    document.documentElement.removeAttribute("data-meow-intro");
+    setIntroPhase("skipping");
+    const finishTimer = setTimeout(() => {
+      setIntroPhase("done");
+    }, 200);
+    introTimersRef.current = [finishTimer];
+  }, [clearIntroTimers]);
+
+  useIsomorphicLayoutEffect(() => {
+    let shouldPlay = false;
+    try {
+      const reducedMotion =
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const alreadySeen = sessionStorage.getItem(INTRO_STORAGE_KEY) === "1";
+      shouldPlay = !reducedMotion && !alreadySeen;
+    } catch {
+      shouldPlay = false;
+    }
+
+    document.documentElement.removeAttribute("data-meow-intro");
+
+    if (!shouldPlay) return;
+
+    setIntroPlayedOnMount(true);
+    setIntroPhase("drawing");
+
+    const glideTimer = setTimeout(() => {
+      try {
+        sessionStorage.setItem(INTRO_STORAGE_KEY, "1");
+      } catch {
+        // ignore storage errors
+      }
+      setIntroPhase("gliding");
+    }, 1320);
+
+    const doneTimer = setTimeout(() => {
+      setIntroPhase("done");
+    }, 2200);
+
+    introTimersRef.current = [glideTimer, doneTimer];
+    return () => clearIntroTimers();
+  }, [clearIntroTimers]);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -751,6 +824,7 @@ export default function ChatPage() {
     if (window.innerWidth < 1024) {
       setIsSidebarOpen(false);
     }
+    setIsViewportReady(true);
 
     fetch("/api/config")
       .then((r) => (r.ok ? r.json() : null))
@@ -1305,46 +1379,70 @@ export default function ChatPage() {
   const isBusy = isLoading || revealingMessageId !== null;
   const activeQuote = GITA_QUOTES[quoteIndex] || GITA_QUOTES[0];
   const localGreeting = getLocalGreeting(nowDate ?? new Date(), clientTimeZone);
+  const isIntroDrawing = introPhase === "drawing";
+  const isIntroGliding = introPhase === "gliding";
+  const hideStaticWelcomeCat = isIntroDrawing || isIntroGliding;
+
+  const landClass = (revealClass: string) =>
+    isIntroDrawing ? "meow-land-hold" : isIntroGliding ? revealClass : "";
 
   return (
-    <div className="fixed inset-0 lg:static lg:h-dvh w-full flex overflow-hidden bg-[#F9FAFB] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F8FAFC] transition-colors duration-200 font-sans">
+    <div
+      id="meow-workspace-shell"
+      className="fixed inset-0 lg:static lg:h-dvh w-full flex overflow-hidden bg-[#F9FAFB] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F8FAFC] transition-colors duration-200 font-sans"
+    >
       {/* Persistent Meow Left Sidebar */}
-      <ChatSidebar
-        sessions={sessions}
-        currentSessionId={sessionId}
-        isOpen={isSidebarOpen}
-        timeZone={clientTimeZone}
-        onCloseMobile={() => setIsSidebarOpen(false)}
-        onToggleDesktop={() => setIsSidebarOpen((v) => !v)}
-        onSelectSession={handleSelectSession}
-        onNewChat={handleNewChat}
-        onDeleteSession={handleDeleteSession}
-        onClearAllSessions={handleClearAllSessions}
-      />
+      <div
+        className={`flex shrink-0 h-full ${landClass("meow-land-sidebar")}`}
+        style={isIntroGliding ? ({ "--land-delay": "90ms" } as LandingDelayStyle) : undefined}
+      >
+        <ChatSidebar
+          sessions={sessions}
+          currentSessionId={sessionId}
+          isOpen={isSidebarOpen}
+          allowMobileDrawer={isViewportReady}
+          timeZone={clientTimeZone}
+          onCloseMobile={() => setIsSidebarOpen(false)}
+          onToggleDesktop={() => setIsSidebarOpen((v) => !v)}
+          onSelectSession={handleSelectSession}
+          onNewChat={handleNewChat}
+          onDeleteSession={handleDeleteSession}
+          onClearAllSessions={handleClearAllSessions}
+        />
+      </div>
 
       {/* Main Workspace Column */}
       <div className="flex-1 min-w-0 flex flex-col h-full">
         {/* Clean Compact Workspace Header */}
-        <header className="h-14 px-4 sm:px-5 flex items-center justify-between gap-4 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F9FAFB]/90 dark:bg-[#0B1120]/90 backdrop-blur-sm shrink-0 z-20">
+        <header
+          className={`h-14 px-4 sm:px-5 flex items-center justify-between gap-4 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F9FAFB]/90 dark:bg-[#0B1120]/90 backdrop-blur-sm shrink-0 z-20 ${landClass(
+            "meow-land-chrome"
+          )}`}
+          style={isIntroGliding ? ({ "--land-delay": "70ms" } as LandingDelayStyle) : undefined}
+        >
           {/* Left: Sidebar toggle + Meow wordmark (when collapsed) + active session breadcrumb */}
           <div className="flex items-center gap-2.5 min-w-0">
-            {!isSidebarOpen && (
+            {(!isSidebarOpen || !isViewportReady) && (
               <button
                 type="button"
                 onClick={() => setIsSidebarOpen(true)}
                 title="Show sidebar"
                 aria-label="Show sidebar"
-                className="p-2 -ml-1 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] dark:hover:bg-[#1E293B] transition-colors duration-150 shrink-0"
+                className={`p-2 -ml-1 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] dark:hover:bg-[#1E293B] transition-colors duration-150 shrink-0 ${
+                  isSidebarOpen ? "lg:hidden" : ""
+                }`}
               >
                 <PanelLeft className="w-4 h-4" />
               </button>
             )}
 
-            {!isSidebarOpen && (
+            {(!isSidebarOpen || !isViewportReady) && (
               <button
                 type="button"
                 onClick={handleNewChat}
-                className="flex items-center gap-2 shrink-0 pr-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C67D2E]/50"
+                className={`flex items-center gap-2 shrink-0 pr-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C67D2E]/50 ${
+                  isSidebarOpen ? "lg:hidden" : ""
+                }`}
               >
                 <MeowBrandMark className="w-5 h-5 text-[#0F172A] dark:text-[#F8FAFC]" />
                 <span className="font-display text-[15px] font-semibold tracking-tight whitespace-nowrap">
@@ -1436,23 +1534,53 @@ export default function ChatPage() {
             ) : messages.length === 0 ? (
               /* Serene Meow Welcome Screen + Quiet Gita Quote */
               <div className="min-h-full flex flex-col items-center justify-center px-5 py-10">
-                <div className="w-full max-w-[680px] flex flex-col items-center text-center animate-meow-fade-up">
-                  <CalmCatWelcomeMark className="w-[88px] h-[88px] mb-4" />
+                <div
+                  className={`w-full max-w-[680px] flex flex-col items-center text-center ${
+                    introPlayedOnMount ? "" : "animate-meow-fade-up"
+                  }`}
+                >
+                  <div
+                    ref={welcomeCatRef}
+                    className={`w-[88px] h-[88px] mb-4 flex items-center justify-center ${
+                      hideStaticWelcomeCat ? "opacity-0" : "opacity-100"
+                    }`}
+                  >
+                    <CalmCatWelcomeMark className="w-[88px] h-[88px]" />
+                  </div>
 
                   <h1
                     suppressHydrationWarning
-                    className="font-display text-2xl sm:text-[30px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]"
+                    className={`font-display text-2xl sm:text-[30px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] ${landClass(
+                      "meow-land-up"
+                    )}`}
+                    style={
+                      isIntroGliding ? ({ "--land-delay": "100ms" } as LandingDelayStyle) : undefined
+                    }
                   >
                     {localGreeting}.
                   </h1>
 
-                  <p className="mt-2 max-w-md text-[15px] leading-relaxed text-[#475569] dark:text-[#94A3B8]">
+                  <p
+                    className={`mt-2 max-w-md text-[15px] leading-relaxed text-[#475569] dark:text-[#94A3B8] ${landClass(
+                      "meow-land-up"
+                    )}`}
+                    style={
+                      isIntroGliding ? ({ "--land-delay": "160ms" } as LandingDelayStyle) : undefined
+                    }
+                  >
                     Ask anything on the live web, or ask Meow to recall and verify what you
                     looked up on any past date.
                   </p>
 
                   {/* Quiet unboxed local date context line */}
-                  <div className="mt-4 flex items-center justify-center gap-2 text-xs font-mono tabular-nums text-[#64748B] dark:text-[#94A3B8]">
+                  <div
+                    className={`mt-4 flex items-center justify-center gap-2 text-xs font-mono tabular-nums text-[#64748B] dark:text-[#94A3B8] ${landClass(
+                      "meow-land-up"
+                    )}`}
+                    style={
+                      isIntroGliding ? ({ "--land-delay": "210ms" } as LandingDelayStyle) : undefined
+                    }
+                  >
                     <span>
                       {nowDate
                         ? new Intl.DateTimeFormat("en-US", {
@@ -1468,7 +1596,14 @@ export default function ChatPage() {
                   </div>
 
                   {/* Calm Bhagavad Gita Quote */}
-                  <div className="mt-8 w-full max-w-md px-6 py-5 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#111827] shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.22)] space-y-2.5">
+                  <div
+                    className={`mt-8 w-full max-w-md px-6 py-5 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#111827] shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.22)] space-y-2.5 ${landClass(
+                      "meow-land-up"
+                    )}`}
+                    style={
+                      isIntroGliding ? ({ "--land-delay": "260ms" } as LandingDelayStyle) : undefined
+                    }
+                  >
                     <Quote className="w-4 h-4 text-[#C67D2E] dark:text-[#E5A95C] mx-auto opacity-85" />
                     <p className="text-[14.5px] text-[#334155] dark:text-[#E2E8F0] font-medium leading-relaxed italic">
                       &ldquo;{activeQuote.text}&rdquo;
@@ -1592,7 +1727,12 @@ export default function ChatPage() {
         </div>
 
         {/* Anchored Soft Meow Composer */}
-        <footer className="px-4 sm:px-6 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent dark:from-[#0B1120] dark:via-[#0B1120] dark:to-transparent shrink-0">
+        <footer
+          className={`px-4 sm:px-6 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent dark:from-[#0B1120] dark:via-[#0B1120] dark:to-transparent shrink-0 ${landClass(
+            "meow-land-composer"
+          )}`}
+          style={isIntroGliding ? ({ "--land-delay": "120ms" } as LandingDelayStyle) : undefined}
+        >
           <div className="max-w-[760px] mx-auto space-y-1.5">
             <form
               ref={formRef}
@@ -1651,7 +1791,7 @@ export default function ChatPage() {
                       aria-label="Send message"
                       className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#C67D2E] text-[#FFFFFF] hover:bg-[#AE6B24] dark:bg-[#E5A95C] dark:text-[#0B1120] dark:hover:bg-[#EEBC79] disabled:opacity-35 disabled:cursor-not-allowed transition-all duration-150 active:scale-95"
                     >
-                      <PawPrintIcon className="w-[18px] h-[18px]" />
+                      <PawPrintIcon className="w-[23px] h-[23px]" />
                     </button>
                   )}
                 </div>
@@ -1686,6 +1826,15 @@ export default function ChatPage() {
         >
           {toast}
         </div>
+      )}
+
+      {/* Session-Gated Line-Art Cat Opening Sequence */}
+      {introPhase !== "done" && (
+        <MeowIntroSplash
+          phase={introPhase}
+          targetRef={welcomeCatRef}
+          onSkip={handleSkipIntro}
+        />
       )}
     </div>
   );

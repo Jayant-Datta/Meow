@@ -42,6 +42,17 @@ const THEME_INIT_SCRIPT = `
     } else {
       document.documentElement.classList.remove('dark');
     }
+
+    var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var introSeen = sessionStorage.getItem('meow-intro-seen') === '1';
+    if (!reducedMotion && !introSeen) {
+      document.documentElement.setAttribute('data-meow-intro', 'pending');
+      window.setTimeout(function () {
+        if (document.documentElement.getAttribute('data-meow-intro') === 'pending') {
+          document.documentElement.removeAttribute('data-meow-intro');
+        }
+      }, 2800);
+    }
   } catch (e) {}
 })();
 `;
