@@ -1,4 +1,4 @@
-# Meow — Temporal-Aware Web Search Agent
+# Meow 
 
 A fast Next.js 15 (App Router) TypeScript chat agent equipped with live **Tavily web search (`webSearch`)** and bounded **cross-chat temporal memory (`searchMemory`)**, built to track dates in the user's local timezone and re-verify stored answers cleanly across multi-day conversations.
 
