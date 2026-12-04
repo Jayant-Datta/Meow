@@ -7,7 +7,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { v4 as uuidv4 } from "uuid";
 import {
-  ArrowUp,
   Square,
   PanelLeft,
   ArrowDown,
@@ -36,6 +35,7 @@ import {
   MeowBrandMark,
   CalmCatWelcomeMark,
   CatEarAvatar,
+  PawPrintIcon,
   CatThinkingTail,
 } from "@/components/cat-icons";
 import { extractThoughts } from "@/lib/temporal";
@@ -157,20 +157,72 @@ function drawNextQuoteIndex(): number {
   }
 }
 
+const THEME_OVERRIDE_STORAGE_KEY = "meow-theme-override";
+
+function getLocalHour(now: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const rawHour = parts.find((p) => p.type === "hour")?.value ?? "0";
+  return parseInt(rawHour, 10) % 24;
+}
+
 function getLocalGreeting(now: Date, timeZone: string): string {
   try {
-    const hourStr = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      hour: "numeric",
-      hour12: false,
-    }).format(now);
-    const hour = parseInt(hourStr, 10) % 24;
-    if (hour < 12) return "Good morning";
-    if (hour < 17) return "Good afternoon";
+    const hour = getLocalHour(now, timeZone);
+    if (hour >= 5 && hour < 12) return "Good morning";
+    if (hour >= 12 && hour < 17) return "Good afternoon";
     return "Good evening";
   } catch {
     return "Hello";
   }
+}
+
+function getTimeBasedThemeSchedule(now: Date, timeZone: string): {
+  autoTheme: "light" | "dark";
+  slot: string;
+} {
+  let hour: number;
+  let ymd: string;
+  try {
+    hour = getLocalHour(now, timeZone);
+    ymd = getYmdInTimeZone(now, timeZone);
+  } catch {
+    hour = now.getHours();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    ymd = `${y}-${m}-${d}`;
+  }
+  const autoTheme: "light" | "dark" = hour >= 6 && hour < 18 ? "light" : "dark";
+  return {
+    autoTheme,
+    slot: `${ymd}-${autoTheme === "dark" ? "night" : "day"}`,
+  };
+}
+
+function resolveThemeForTime(now: Date, timeZone: string): "light" | "dark" {
+  const { autoTheme, slot } = getTimeBasedThemeSchedule(now, timeZone);
+  try {
+    localStorage.removeItem("meow-theme");
+    const raw = localStorage.getItem(THEME_OVERRIDE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { slot?: string; theme?: string } | null;
+      if (
+        parsed &&
+        parsed.slot === slot &&
+        (parsed.theme === "light" || parsed.theme === "dark")
+      ) {
+        return parsed.theme;
+      }
+      localStorage.removeItem(THEME_OVERRIDE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return autoTheme;
 }
 
 const DEFAULT_SETTINGS: ApiSettings = {
@@ -760,6 +812,9 @@ export default function ChatPage() {
           hour12: false,
         }).format(now)
       );
+      const timeResolvedTheme = resolveThemeForTime(now, tz);
+      document.documentElement.classList.toggle("dark", timeResolvedTheme === "dark");
+      setTheme((prev) => (prev === timeResolvedTheme ? prev : timeResolvedTheme));
     };
     updateClock();
     const interval = setInterval(updateClock, 1000);
@@ -771,13 +826,21 @@ export default function ChatPage() {
       const next = prev === "dark" ? "light" : "dark";
       document.documentElement.classList.toggle("dark", next === "dark");
       try {
-        localStorage.setItem("meow-theme", next);
+        const { autoTheme, slot } = getTimeBasedThemeSchedule(new Date(), clientTimeZone);
+        if (next === autoTheme) {
+          localStorage.removeItem(THEME_OVERRIDE_STORAGE_KEY);
+        } else {
+          localStorage.setItem(
+            THEME_OVERRIDE_STORAGE_KEY,
+            JSON.stringify({ slot, theme: next })
+          );
+        }
       } catch {
         // ignore storage errors
       }
       return next;
     });
-  }, []);
+  }, [clientTimeZone]);
 
   const {
     messages,
@@ -1244,7 +1307,7 @@ export default function ChatPage() {
   const localGreeting = getLocalGreeting(nowDate ?? new Date(), clientTimeZone);
 
   return (
-    <div className="h-dvh w-full flex overflow-hidden bg-[#F9FAFB] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F8FAFC] transition-colors duration-200 font-sans">
+    <div className="fixed inset-0 lg:static lg:h-dvh w-full flex overflow-hidden bg-[#F9FAFB] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F8FAFC] transition-colors duration-200 font-sans">
       {/* Persistent Meow Left Sidebar */}
       <ChatSidebar
         sessions={sessions}
@@ -1265,15 +1328,17 @@ export default function ChatPage() {
         <header className="h-14 px-4 sm:px-5 flex items-center justify-between gap-4 border-b border-[#E2E8F0] dark:border-[#1E293B] bg-[#F9FAFB]/90 dark:bg-[#0B1120]/90 backdrop-blur-sm shrink-0 z-20">
           {/* Left: Sidebar toggle + Meow wordmark (when collapsed) + active session breadcrumb */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen((v) => !v)}
-              title={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
-              aria-label={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
-              className="p-2 -ml-1 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] dark:hover:bg-[#1E293B] transition-colors duration-150 shrink-0"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
+            {!isSidebarOpen && (
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen(true)}
+                title="Show sidebar"
+                aria-label="Show sidebar"
+                className="p-2 -ml-1 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] dark:hover:bg-[#1E293B] transition-colors duration-150 shrink-0"
+              >
+                <PanelLeft className="w-4 h-4" />
+              </button>
+            )}
 
             {!isSidebarOpen && (
               <button
@@ -1357,7 +1422,7 @@ export default function ChatPage() {
             onWheel={cancelProgrammaticScroll}
             onTouchStart={cancelProgrammaticScroll}
             style={{ overflowAnchor: "none" }}
-            className="flex-1 overflow-y-auto meow-scroll w-full"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain meow-scroll w-full"
           >
             {loadingSession ? (
               <div className="max-w-[760px] mx-auto px-5 py-12 space-y-6">
@@ -1374,7 +1439,10 @@ export default function ChatPage() {
                 <div className="w-full max-w-[680px] flex flex-col items-center text-center animate-meow-fade-up">
                   <CalmCatWelcomeMark className="w-[88px] h-[88px] mb-4" />
 
-                  <h1 className="font-display text-2xl sm:text-[30px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">
+                  <h1
+                    suppressHydrationWarning
+                    className="font-display text-2xl sm:text-[30px] font-semibold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]"
+                  >
                     {localGreeting}.
                   </h1>
 
@@ -1583,7 +1651,7 @@ export default function ChatPage() {
                       aria-label="Send message"
                       className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#C67D2E] text-[#FFFFFF] hover:bg-[#AE6B24] dark:bg-[#E5A95C] dark:text-[#0B1120] dark:hover:bg-[#EEBC79] disabled:opacity-35 disabled:cursor-not-allowed transition-all duration-150 active:scale-95"
                     >
-                      <ArrowUp className="w-4 h-4 stroke-[2.25]" />
+                      <PawPrintIcon className="w-[18px] h-[18px]" />
                     </button>
                   )}
                 </div>

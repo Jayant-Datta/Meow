@@ -19,9 +19,25 @@ export const metadata: Metadata = {
 const THEME_INIT_SCRIPT = `
 (function () {
   try {
-    var saved = localStorage.getItem('meow-theme');
-    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    if (saved === 'dark' || (!saved && prefersDark)) {
+    localStorage.removeItem('meow-theme');
+    var now = new Date();
+    var h = now.getHours();
+    var autoTheme = (h >= 6 && h < 18) ? 'light' : 'dark';
+    var y = now.getFullYear();
+    var m = String(now.getMonth() + 1).padStart(2, '0');
+    var d = String(now.getDate()).padStart(2, '0');
+    var slot = y + '-' + m + '-' + d + '-' + (autoTheme === 'dark' ? 'night' : 'day');
+    var finalTheme = autoTheme;
+    var raw = localStorage.getItem('meow-theme-override');
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.slot === slot && (parsed.theme === 'light' || parsed.theme === 'dark')) {
+        finalTheme = parsed.theme;
+      } else {
+        localStorage.removeItem('meow-theme-override');
+      }
+    }
+    if (finalTheme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
@@ -46,7 +62,7 @@ export default function RootLayout({
         />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[#F9FAFB] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F8FAFC] font-sans antialiased selection:bg-[#C67D2E]/20 dark:selection:bg-[#E5A95C]/25 transition-colors duration-200">
+      <body className="h-full overflow-hidden bg-[#F9FAFB] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F8FAFC] font-sans antialiased selection:bg-[#C67D2E]/20 dark:selection:bg-[#E5A95C]/25 transition-colors duration-200">
         {children}
       </body>
     </html>

@@ -19,12 +19,17 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
 
   body {
     color: var(--foreground);
     background: var(--background);
-    overflow-x: hidden;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
 
   .dark body {
