@@ -104,7 +104,7 @@ export function ChatSidebar({
   const sidebarContent = (
     <aside
       aria-label="Chat history"
-      className="h-full w-[264px] flex flex-col bg-[#F1F5F9]/90 dark:bg-[#111827] border-r border-[#E2E8F0] dark:border-[#1E293B] select-none"
+      className="h-full w-[264px] max-w-[85vw] lg:max-w-none flex flex-col bg-[#F1F5F9]/90 dark:bg-[#111827] border-r border-[#E2E8F0] dark:border-[#1E293B] select-none"
     >
       {/* Brand header + New Chat */}
       <div className="h-14 px-4 flex items-center justify-between gap-2 shrink-0 border-b border-[#E2E8F0]/80 dark:border-[#1E293B]">
@@ -280,7 +280,7 @@ export function ChatSidebar({
                               }}
                               title="Delete chat"
                               aria-label={`Delete ${session.title}`}
-                              className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100 text-[#94A3B8] hover:text-[#DC2626] hover:bg-[#DC2626]/10 transition-all duration-150"
+                              className="p-1.5 rounded-lg opacity-70 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 text-[#94A3B8] hover:text-[#DC2626] hover:bg-[#DC2626]/10 transition-all duration-150"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

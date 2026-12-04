@@ -150,7 +150,7 @@ export function ToolCallBadge({ toolName, args, state, result }: ToolCallBadgePr
           onClick={() => hasExpandableDetails && setExpanded((v) => !v)}
           disabled={!hasExpandableDetails}
           aria-expanded={expanded}
-          className={`w-full flex items-center justify-between gap-3 px-3 py-2 text-left text-xs ${
+          className={`w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1 sm:gap-3 px-3 py-2 text-left text-xs ${
             hasExpandableDetails
               ? "cursor-pointer hover:bg-[#F8FAFC] dark:hover:bg-[#172033]/70 rounded-xl transition-colors duration-150"
               : "cursor-default"
@@ -332,7 +332,7 @@ export function ToolCallBadge({ toolName, args, state, result }: ToolCallBadgePr
         onClick={() => hasDetails && setExpanded((v) => !v)}
         disabled={!hasDetails}
         aria-expanded={expanded}
-        className={`w-full flex items-center justify-between gap-3 px-3 py-2 text-left text-xs ${
+        className={`w-full flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1 sm:gap-3 px-3 py-2 text-left text-xs ${
           hasDetails
             ? hasError
               ? "cursor-pointer hover:bg-[#FEE2E2]/50 dark:hover:bg-[#7F1D1D]/20 rounded-xl transition-colors duration-150"

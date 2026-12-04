@@ -10,14 +10,18 @@ import { getDb, resetDbConnection } from "../src/lib/db/sqlite";
 import { extractAnswerClaims } from "../src/lib/db/snapshot-store";
 import {
   deleteAllSessions,
+  deleteSession,
   saveMessage,
   seedDemoTimeline,
   updateMessageStatus,
+  upsertUserFact,
 } from "../src/lib/db/memory-write";
 import {
   executeMemorySearchTool,
   findCrossChatMemoriesByDates,
+  getAllSessions,
   getAllUserFacts,
+  getMessagesBySession,
 } from "../src/lib/db/memory-read";
 
 function withTempDb(fn: () => void) {
@@ -339,5 +343,47 @@ test("extractAnswerClaims pairs structured pricing items with retrieved webSearc
   assert.equal(claims[1].entity, "Attio");
   assert.equal(claims[1].sourceUrl, "https://attio.com/pricing");
   assert.deepEqual(sourceUrls, ["https://hubspot.com/pricing", "https://attio.com/pricing"]);
+});
+
+test("multi-user SQLite isolation keeps user_facts composite PK and sessions separate across tenants", () => {
+  withTempDb(() => {
+    const clock = createFrozenClock("2026-12-04T12:00:00.000Z");
+    const db = getDb();
+
+    // Simulate two separate anonymous cookie users saving colliding factKeys and sessions
+    upsertUserFact("name", "Priya", "sess-a", clock.now(), clock, "user-a");
+    upsertUserFact("name", "Rohan", "sess-b", clock.now(), clock, "user-b");
+
+    const factsA = getAllUserFacts(15, "user-a");
+    const factsB = getAllUserFacts(15, "user-b");
+    assert.equal(factsA.find((f) => f.factKey === "name")?.factValue, "Priya");
+    assert.equal(factsB.find((f) => f.factKey === "name")?.factValue, "Rohan");
+
+    saveMessage("sess-a", "user", "User A prompt", undefined, clock.now(), undefined, undefined, {
+      userId: "user-a",
+      clock,
+    });
+    saveMessage("sess-b", "user", "User B prompt", undefined, clock.now(), undefined, undefined, {
+      userId: "user-b",
+      clock,
+    });
+
+    assert.equal(getAllSessions("user-a").map((s) => s.id).join(","), "sess-a");
+    assert.equal(getAllSessions("user-b").map((s) => s.id).join(","), "sess-b");
+    assert.equal(getMessagesBySession("sess-a", "user-b").length, 0);
+    assert.equal(getMessagesBySession("sess-a", "user-a").length, 1);
+
+    // Deleting sess-a under user-b does not delete user-a's data
+    deleteSession("sess-a", "user-b");
+    assert.equal(getMessagesBySession("sess-a", "user-a").length, 1);
+    deleteSession("sess-a", "user-a");
+    assert.equal(getMessagesBySession("sess-a", "user-a").length, 0);
+
+    // Verify PK schema directly
+    const schemaRow = db
+      .prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='user_facts'`)
+      .get() as { sql: string };
+    assert.match(schemaRow.sql, /PRIMARY KEY\s*\(\s*userId\s*,\s*factKey\s*\)/i);
+  });
 });
 

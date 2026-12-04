@@ -24,8 +24,8 @@ export class SqliteMemoryStore implements MemoryStore {
     createSession(customId, createdAt, title, this.clock, userId);
   }
 
-  getMessagesBySession(sessionId: string) {
-    return getMessagesBySession(sessionId);
+  getMessagesBySession(sessionId: string, userId?: string) {
+    return getMessagesBySession(sessionId, userId);
   }
 
   saveUserMessage(params: {

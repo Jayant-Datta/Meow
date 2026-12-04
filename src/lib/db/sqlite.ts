@@ -122,15 +122,18 @@ export function initSchema(db: UnifiedDatabase) {
       FOREIGN KEY (sessionId) REFERENCES sessions(id) ON DELETE CASCADE
     );
 
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(userId);
     CREATE INDEX IF NOT EXISTS idx_messages_session_time ON messages(sessionId, createdAt);
     CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(createdAt);
+    CREATE INDEX IF NOT EXISTS idx_messages_user_created ON messages(userId, createdAt);
 
     CREATE TABLE IF NOT EXISTS user_facts (
-      factKey TEXT PRIMARY KEY,
+      factKey TEXT NOT NULL,
       factValue TEXT NOT NULL,
       userId TEXT NOT NULL DEFAULT 'default',
       sourceSessionId TEXT,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (userId, factKey)
     );
 
     CREATE TABLE IF NOT EXISTS answer_snapshots (
@@ -184,6 +187,33 @@ export function initSchema(db: UnifiedDatabase) {
     const factCols = db.prepare(`PRAGMA table_info(user_facts)`).all() as Array<{ name: string }>;
     if (!factCols.some((c) => c.name === "userId")) {
       db.exec(`ALTER TABLE user_facts ADD COLUMN userId TEXT NOT NULL DEFAULT 'default'`);
+    }
+
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(userId)`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_user_created ON messages(userId, createdAt)`);
+
+    // Upgrade legacy single-column PK `factKey TEXT PRIMARY KEY` -> composite `(userId, factKey)`
+    const factTableRow = db
+      .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_facts'`)
+      .get() as { sql?: string } | undefined;
+    if (factTableRow?.sql && !/PRIMARY\s+KEY\s*\(\s*userId\s*,\s*factKey\s*\)/i.test(factTableRow.sql)) {
+      db.exec(`
+        BEGIN IMMEDIATE;
+        CREATE TABLE user_facts_v2 (
+          factKey TEXT NOT NULL,
+          factValue TEXT NOT NULL,
+          userId TEXT NOT NULL DEFAULT 'default',
+          sourceSessionId TEXT,
+          updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (userId, factKey)
+        );
+        INSERT OR REPLACE INTO user_facts_v2 (factKey, factValue, userId, sourceSessionId, updatedAt)
+        SELECT factKey, factValue, COALESCE(NULLIF(TRIM(userId), ''), 'default'), sourceSessionId, updatedAt
+        FROM user_facts;
+        DROP TABLE user_facts;
+        ALTER TABLE user_facts_v2 RENAME TO user_facts;
+        COMMIT;
+      `);
     }
   } catch (err) {
     console.warn("Schema check warning:", err);
@@ -255,9 +285,8 @@ export function initSchema(db: UnifiedDatabase) {
       const upsertStmt = db.prepare(`
         INSERT INTO user_facts (factKey, factValue, userId, sourceSessionId, updatedAt)
         VALUES (?, ?, 'default', ?, ?)
-        ON CONFLICT(factKey) DO UPDATE SET
+        ON CONFLICT(userId, factKey) DO UPDATE SET
           factValue = excluded.factValue,
-          userId = excluded.userId,
           sourceSessionId = excluded.sourceSessionId,
           updatedAt = excluded.updatedAt
       `);
@@ -316,10 +345,6 @@ export function getDb(): UnifiedDatabase {
       // Ignore close errors during path switches in tests
     }
     global._sqliteDb = undefined;
-  }
-
-  if (process.env.NODE_ENV === "production" && targetPath !== ":memory:") {
-    return createDbInstance(targetPath);
   }
 
   global._sqliteDb = createDbInstance(targetPath);

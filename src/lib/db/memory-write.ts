@@ -51,9 +51,8 @@ export function upsertUserFact(
   db.prepare(`
     INSERT INTO user_facts (factKey, factValue, userId, sourceSessionId, updatedAt)
     VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(factKey) DO UPDATE SET
+    ON CONFLICT(userId, factKey) DO UPDATE SET
       factValue = excluded.factValue,
-      userId = excluded.userId,
       sourceSessionId = COALESCE(excluded.sourceSessionId, user_facts.sourceSessionId),
       updatedAt = excluded.updatedAt
   `).run(cleanKey, cleanVal, userId, sourceSessionId ?? null, ts);
@@ -207,8 +206,15 @@ export function updateMessageStatus(messageId: string, status: MessageStatus): v
   db.prepare(`UPDATE messages SET status = ? WHERE id = ?`).run(status, messageId);
 }
 
-export function deleteSession(sessionId: string): void {
+export function deleteSession(sessionId: string, userId?: string): void {
   const db = getDb();
+  if (userId) {
+    db.prepare(`DELETE FROM answer_snapshots WHERE sessionId = ? AND userId = ?`).run(sessionId, userId);
+    db.prepare(`DELETE FROM messages WHERE sessionId = ? AND userId = ?`).run(sessionId, userId);
+    db.prepare(`DELETE FROM sessions WHERE id = ? AND userId = ?`).run(sessionId, userId);
+    db.prepare(`DELETE FROM user_facts WHERE sourceSessionId = ? AND userId = ?`).run(sessionId, userId);
+    return;
+  }
   db.prepare(`DELETE FROM answer_snapshots WHERE sessionId = ?`).run(sessionId);
   db.prepare(`DELETE FROM messages WHERE sessionId = ?`).run(sessionId);
   db.prepare(`DELETE FROM sessions WHERE id = ?`).run(sessionId);
@@ -251,9 +257,11 @@ function getMostRecentStrictWeekdayUtc(now: Date, targetWeekday: number, hourUtc
 
 export function seedDemoTimeline(
   clock: Clock = systemClock,
-  timeZone: string = DEFAULT_TIMEZONE
+  timeZone: string = DEFAULT_TIMEZONE,
+  userId: string = DEFAULT_USER_ID
 ): { sessionId: string; count: number } {
-  const sessionId = "demo-temporal-session";
+  const sessionId =
+    userId === DEFAULT_USER_ID ? "demo-temporal-session" : `demo-${userId}`;
   const now = clock.now();
 
   const nov3Date = getMostRecentNov3(now);
@@ -265,8 +273,8 @@ export function seedDemoTimeline(
   const lastMondayDate = getMostRecentStrictWeekdayUtc(now, 1, 11, 0);
   const lastMondayReplyDate = new Date(lastMondayDate.getTime() + 60_000);
 
-  deleteSession(sessionId);
-  createSession(sessionId, nov3Date, "Demo: Nov 3 / Postgres / 5 CRMs", clock);
+  deleteSession(sessionId, userId);
+  createSession(sessionId, nov3Date, "Demo: Nov 3 / Postgres / 5 CRMs", clock, userId);
 
   const u1 = saveMessage(
     sessionId,
@@ -276,7 +284,7 @@ export function seedDemoTimeline(
     nov3Date,
     undefined,
     undefined,
-    { status: "complete", clock, timeZone }
+    { status: "complete", clock, timeZone, userId }
   );
   saveMessage(
     sessionId,
@@ -286,7 +294,7 @@ export function seedDemoTimeline(
     nov3ReplyDate,
     undefined,
     undefined,
-    { status: "complete", parentUserMessageId: u1.id, clock, timeZone }
+    { status: "complete", parentUserMessageId: u1.id, clock, timeZone, userId }
   );
 
   const u2 = saveMessage(
@@ -297,7 +305,7 @@ export function seedDemoTimeline(
     lastTuesdayDate,
     undefined,
     undefined,
-    { status: "complete", clock, timeZone }
+    { status: "complete", clock, timeZone, userId }
   );
   saveMessage(
     sessionId,
@@ -307,7 +315,7 @@ export function seedDemoTimeline(
     lastTuesdayReplyDate,
     undefined,
     undefined,
-    { status: "complete", parentUserMessageId: u2.id, clock, timeZone }
+    { status: "complete", parentUserMessageId: u2.id, clock, timeZone, userId }
   );
 
   const u3 = saveMessage(
@@ -318,7 +326,7 @@ export function seedDemoTimeline(
     lastMondayDate,
     undefined,
     undefined,
-    { status: "complete", clock, timeZone }
+    { status: "complete", clock, timeZone, userId }
   );
   saveMessage(
     sessionId,
@@ -328,7 +336,7 @@ export function seedDemoTimeline(
     lastMondayReplyDate,
     undefined,
     undefined,
-    { status: "complete", parentUserMessageId: u3.id, clock, timeZone }
+    { status: "complete", parentUserMessageId: u3.id, clock, timeZone, userId }
   );
 
   return { sessionId, count: 6 };

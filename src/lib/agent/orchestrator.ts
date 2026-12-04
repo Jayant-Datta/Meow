@@ -20,8 +20,6 @@ export interface ChatTurnInput {
   modelProvider?: string;
   groqApiKey?: string;
   googleApiKey?: string;
-  openaiApiKey?: string;
-  anthropicApiKey?: string;
   tavilyApiKey?: string;
   userId?: string;
 }
@@ -228,7 +226,7 @@ export function prepareChatTurn(input: ChatTurnInput, deps: AgentDependencies) {
   const lastMessage = incomingMessages[incomingMessages.length - 1];
   const userContent = typeof lastMessage?.content === "string" ? lastMessage.content.trim() : "";
 
-  const existingHistory = memoryStore.getMessagesBySession(activeSessionId);
+  const existingHistory = memoryStore.getMessagesBySession(activeSessionId, userId);
   const lastSaved = existingHistory[existingHistory.length - 1];
   const incomingUserCount = incomingMessages.filter((m) => m.role === "user").length;
   const savedUserRows = existingHistory.filter((m) => m.role === "user");
@@ -468,8 +466,6 @@ export async function executeChatTurnStream(params: {
     modelProvider: input.modelProvider,
     groqApiKey: input.groqApiKey,
     googleApiKey: input.googleApiKey,
-    openaiApiKey: input.openaiApiKey,
-    anthropicApiKey: input.anthropicApiKey,
     preferHighQuota: prepared.preferHighQuota,
   });
 
@@ -480,7 +476,7 @@ export async function executeChatTurnStream(params: {
     return new Response(
       JSON.stringify({
         error:
-          "No valid LLM API key configured. Add GROQ_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY in .env or Settings (⚙).",
+          "No valid LLM API key configured. Add GROQ_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY in .env or Model Routing.",
       }),
       { status: 400, headers: { "Content-Type": "application/json" } }
     );

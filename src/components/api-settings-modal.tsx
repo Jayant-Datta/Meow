@@ -7,21 +7,17 @@ import { MeowBrandMark } from "./cat-icons";
 export interface ApiSettings {
   groqApiKey: string;
   googleApiKey: string;
-  openaiApiKey: string;
-  anthropicApiKey: string;
   tavilyApiKey: string;
-  modelProvider: "auto" | "groq" | "google" | "openai" | "anthropic";
+  modelProvider: "auto" | "google";
 }
 
 export interface ServerConfigSummary {
   providers?: {
     groq?: boolean;
     google?: boolean;
-    openai?: boolean;
-    anthropic?: boolean;
   };
   tavily?: boolean;
-  activeAutoProvider?: string;
+  activeAutoProvider?: string | null;
 }
 
 interface ApiSettingsModalProps {
@@ -35,40 +31,28 @@ interface ApiSettingsModalProps {
 const PROVIDERS: Array<{
   id: ApiSettings["modelProvider"];
   label: string;
+  recommended?: boolean;
   model: string;
   role: string;
 }> = [
   {
     id: "auto",
     label: "Auto Hybrid",
-    model: "Groq ⇄ Gemini → OpenAI → Claude",
-    role: "Fast Groq routing with automatic Gemini failover and temporal memory.",
-  },
-  {
-    id: "groq",
-    label: "Groq",
-    model: "openai/gpt-oss-120b",
-    role: "Ultra-fast inference (~8,000 TPM free tier).",
+    recommended: true,
+    model: "Groq ⇄ Gemini",
+    role: "Fast Groq turns with automatic Gemini failover on heavy prompts or rate limits.",
   },
   {
     id: "google",
     label: "Gemini 3.5 Flash Lite",
     model: "gemini-3.5-flash-lite",
-    role: "Large context window & reliable multi-step tool calling (500/day free).",
-  },
-  {
-    id: "openai",
-    label: "OpenAI",
-    model: "gpt-4o",
-    role: "General-purpose reasoning and structured tables.",
-  },
-  {
-    id: "anthropic",
-    label: "Anthropic",
-    model: "claude-3-5-sonnet",
-    role: "Thorough synthesis and grounded prose.",
+    role: "Direct Gemini routing with high context quota and multi-step tool calling.",
   },
 ];
+
+function normalizeProviderChoice(val?: string): ApiSettings["modelProvider"] {
+  return val === "google" ? "google" : "auto";
+}
 
 export function ApiSettingsModal({
   isOpen,
@@ -79,21 +63,17 @@ export function ApiSettingsModal({
 }: ApiSettingsModalProps) {
   const [groqKey, setGroqKey] = useState(currentSettings.groqApiKey);
   const [googleKey, setGoogleKey] = useState(currentSettings.googleApiKey);
-  const [openaiKey, setOpenaiKey] = useState(currentSettings.openaiApiKey);
-  const [anthropicKey, setAnthropicKey] = useState(currentSettings.anthropicApiKey);
   const [tavilyKey, setTavilyKey] = useState(currentSettings.tavilyApiKey);
   const [provider, setProvider] = useState<ApiSettings["modelProvider"]>(
-    currentSettings.modelProvider || "auto"
+    normalizeProviderChoice(currentSettings.modelProvider)
   );
   const [savedBadge, setSavedBadge] = useState(false);
 
   useEffect(() => {
     setGroqKey(currentSettings.groqApiKey);
     setGoogleKey(currentSettings.googleApiKey);
-    setOpenaiKey(currentSettings.openaiApiKey);
-    setAnthropicKey(currentSettings.anthropicApiKey);
     setTavilyKey(currentSettings.tavilyApiKey);
-    setProvider(currentSettings.modelProvider || "auto");
+    setProvider(normalizeProviderChoice(currentSettings.modelProvider));
   }, [currentSettings, isOpen]);
 
   useEffect(() => {
@@ -112,26 +92,17 @@ export function ApiSettingsModal({
       return Boolean(
         groqKey.trim() ||
           googleKey.trim() ||
-          openaiKey.trim() ||
-          anthropicKey.trim() ||
           serverConfig?.providers?.groq ||
-          serverConfig?.providers?.google ||
-          serverConfig?.providers?.openai ||
-          serverConfig?.providers?.anthropic
+          serverConfig?.providers?.google
       );
     }
-    if (id === "groq") return Boolean(groqKey.trim() || serverConfig?.providers?.groq);
-    if (id === "google") return Boolean(googleKey.trim() || serverConfig?.providers?.google);
-    if (id === "openai") return Boolean(openaiKey.trim() || serverConfig?.providers?.openai);
-    return Boolean(anthropicKey.trim() || serverConfig?.providers?.anthropic);
+    return Boolean(googleKey.trim() || serverConfig?.providers?.google);
   };
 
   const handleSave = () => {
     onSave({
       groqApiKey: groqKey.trim(),
       googleApiKey: googleKey.trim(),
-      openaiApiKey: openaiKey.trim(),
-      anthropicApiKey: anthropicKey.trim(),
       tavilyApiKey: tavilyKey.trim(),
       modelProvider: provider,
     });
@@ -143,7 +114,7 @@ export function ApiSettingsModal({
   };
 
   const inputClassName =
-    "w-full px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120]/80 border border-[#E2E8F0] dark:border-[#1E293B] text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#C67D2E] dark:focus:border-[#E5A95C] font-mono text-xs transition-colors";
+    "w-full px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120]/80 border border-[#E2E8F0] dark:border-[#1E293B] text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#C67D2E] dark:focus:border-[#E5A95C] font-mono text-base sm:text-xs transition-colors";
 
   return (
     <div
@@ -192,7 +163,7 @@ export function ApiSettingsModal({
           )}
 
           {/* Provider Selection */}
-          <div className="space-y-2" role="radiogroup" aria-label="Model provider override">
+          <div className="space-y-2" role="radiogroup" aria-label="Model routing">
             {PROVIDERS.map((item) => {
               const selected = provider === item.id;
               const ready = isProviderReady(item.id);
@@ -203,17 +174,22 @@ export function ApiSettingsModal({
                   role="radio"
                   aria-checked={selected}
                   onClick={() => setProvider(item.id)}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C67D2E]/50 ${
+                  className={`w-full text-left px-3.5 py-3 rounded-xl border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C67D2E]/50 ${
                     selected
                       ? "border-[#C67D2E] bg-[#C67D2E]/[0.05] dark:border-[#E5A95C] dark:bg-[#E5A95C]/[0.07]"
                       : "border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#CBD5E1] dark:hover:border-[#334155] bg-[#FFFFFF] dark:bg-[#0B1120]/50"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <span className="text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] whitespace-nowrap">
                         {item.label}
                       </span>
+                      {item.recommended && (
+                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[#C67D2E]/15 text-[#9A5B18] dark:bg-[#E5A95C]/20 dark:text-[#E5A95C] whitespace-nowrap">
+                          Recommended
+                        </span>
+                      )}
                       <span className="text-[#94A3B8]" aria-hidden="true">
                         ·
                       </span>
@@ -249,7 +225,7 @@ export function ApiSettingsModal({
                       </span>
                     </div>
                   </div>
-                  <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                  <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                     {item.role}
                   </p>
                 </button>
@@ -257,21 +233,21 @@ export function ApiSettingsModal({
             })}
           </div>
 
-          {/* Info strip for browser key overrides */}
+          {/* Info strip for optional browser key overrides */}
           <div className="px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1120]/50 text-xs text-[#475569] dark:text-[#94A3B8] leading-relaxed">
             <div className="flex items-center gap-1.5 font-medium text-[#0F172A] dark:text-[#F8FAFC] mb-0.5">
               <ShieldCheck className="w-3.5 h-3.5 text-[#C67D2E] dark:text-[#E5A95C]" />
               <span>Optional Browser Key Overrides</span>
             </div>
             Server keys in <code className="font-mono">.env</code> load automatically. Keys
-            entered below override <code className="font-mono">.env</code> for this browser.
+            entered below override <code className="font-mono">.env</code> for your browser session.
           </div>
 
           {/* Key inputs */}
           <div className="space-y-3 text-xs">
             <div>
               <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                Groq API Key
+                Groq API Key (Auto Hybrid fast path)
               </label>
               <input
                 type="password"
@@ -306,34 +282,6 @@ export function ApiSettingsModal({
                 onChange={(e) => setTavilyKey(e.target.value)}
                 className={inputClassName}
               />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                  OpenAI API Key
-                </label>
-                <input
-                  type="password"
-                  placeholder="sk-proj-..."
-                  value={openaiKey}
-                  onChange={(e) => setOpenaiKey(e.target.value)}
-                  className={inputClassName}
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
-                  Anthropic API Key
-                </label>
-                <input
-                  type="password"
-                  placeholder="sk-ant-..."
-                  value={anthropicKey}
-                  onChange={(e) => setAnthropicKey(e.target.value)}
-                  className={inputClassName}
-                />
-              </div>
             </div>
           </div>
         </div>

@@ -176,8 +176,6 @@ function getLocalGreeting(now: Date, timeZone: string): string {
 const DEFAULT_SETTINGS: ApiSettings = {
   groqApiKey: "",
   googleApiKey: "",
-  openaiApiKey: "",
-  anthropicApiKey: "",
   tavilyApiKey: "",
   modelProvider: "auto",
 };
@@ -505,7 +503,7 @@ const MessageBubble = memo(function MessageBubble({
             <button
               type="button"
               onClick={() => onCopy(message.id, copyPayload)}
-              className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-lg bg-[#FFFFFF] dark:bg-[#111827] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] transition-all duration-150 shrink-0"
+              className="opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 p-1.5 rounded-lg bg-[#FFFFFF] dark:bg-[#111827] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#1E293B] text-[#64748B] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] transition-all duration-150 shrink-0"
               title="Copy prompt"
               aria-label="Copy prompt"
             >
@@ -535,7 +533,7 @@ const MessageBubble = memo(function MessageBubble({
   return (
     <article
       ref={turnRef}
-      className="group flex items-start gap-3.5 animate-meow-fade-up"
+      className="group flex items-start gap-2.5 sm:gap-3.5 animate-meow-fade-up"
     >
       <CatEarAvatar active={Boolean(isActiveStream && !isStopped)} className="mt-0.5" />
 
@@ -725,7 +723,13 @@ export default function ChatPage() {
     const savedKeys = localStorage.getItem("temporal_search_api_keys");
     if (savedKeys) {
       try {
-        setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(savedKeys) });
+        const parsed = JSON.parse(savedKeys);
+        setSettings({
+          groqApiKey: typeof parsed.groqApiKey === "string" ? parsed.groqApiKey : "",
+          googleApiKey: typeof parsed.googleApiKey === "string" ? parsed.googleApiKey : "",
+          tavilyApiKey: typeof parsed.tavilyApiKey === "string" ? parsed.tavilyApiKey : "",
+          modelProvider: parsed.modelProvider === "google" ? "google" : "auto",
+        });
       } catch (err) {
         console.error("Failed to parse saved keys:", err);
       }
@@ -793,8 +797,6 @@ export default function ChatPage() {
       timeZone: clientTimeZone,
       groqApiKey: settings.groqApiKey,
       googleApiKey: settings.googleApiKey,
-      openaiApiKey: settings.openaiApiKey,
-      anthropicApiKey: settings.anthropicApiKey,
       tavilyApiKey: settings.tavilyApiKey,
       modelProvider: settings.modelProvider,
     },
@@ -1187,11 +1189,7 @@ export default function ChatPage() {
           ? "groq"
           : settings.googleApiKey
             ? "google"
-            : settings.openaiApiKey
-              ? "openai"
-              : settings.anthropicApiKey
-                ? "anthropic"
-                : serverConfig?.activeAutoProvider || "auto")
+            : serverConfig?.activeAutoProvider || "auto")
       : settings.modelProvider;
 
   const providerLabel =
@@ -1199,11 +1197,7 @@ export default function ChatPage() {
       ? "Groq GPT-OSS 120B"
       : effectiveProvider === "google"
         ? "Gemini 3.5 Flash Lite"
-        : effectiveProvider === "anthropic"
-          ? "Claude 3.5"
-          : effectiveProvider === "openai"
-            ? "GPT-4o"
-            : "Auto";
+        : "Auto";
 
   const shortZone = useMemo(
     () => clientTimeZone.replace(/_/g, " "),
@@ -1295,7 +1289,7 @@ export default function ChatPage() {
             )}
 
             {activeSession && (
-              <div className="flex items-center gap-2 min-w-0 text-sm">
+              <div className="hidden sm:flex items-center gap-2 min-w-0 text-sm">
                 {!isSidebarOpen && (
                   <span className="text-[#CBD5E1] dark:text-[#334155]" aria-hidden="true">
                     /
@@ -1327,8 +1321,8 @@ export default function ChatPage() {
               title="Configure API Keys & Model Routing"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] dark:hover:bg-[#1E293B] transition-colors duration-150 whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#C67D2E] dark:text-[#E5A95C]" />
-              <span>{providerLabel}</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#C67D2E] dark:text-[#E5A95C] shrink-0" />
+              <span className="max-w-[120px] truncate sm:max-w-none">{providerLabel}</span>
             </button>
 
             {messages.length > 0 && (
@@ -1449,7 +1443,7 @@ export default function ChatPage() {
                           turnRef={idx === lastUserIdx ? lastUserTurnRef : undefined}
                         />
                         {showStandaloneStopped && (
-                          <article className="flex items-start gap-3.5 animate-meow-fade-up">
+                          <article className="flex items-start gap-2.5 sm:gap-3.5 animate-meow-fade-up">
                             <CatEarAvatar className="mt-0.5" />
                             <div className="flex-1 min-w-0 pt-1">
                               <StoppedResponseNotice withDivider={false} />
@@ -1530,7 +1524,7 @@ export default function ChatPage() {
         </div>
 
         {/* Anchored Soft Meow Composer */}
-        <footer className="px-4 sm:px-6 pb-3.5 pt-2 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent dark:from-[#0B1120] dark:via-[#0B1120] dark:to-transparent shrink-0">
+        <footer className="px-4 sm:px-6 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-2 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent dark:from-[#0B1120] dark:via-[#0B1120] dark:to-transparent shrink-0">
           <div className="max-w-[760px] mx-auto space-y-1.5">
             <form
               ref={formRef}
@@ -1552,7 +1546,7 @@ export default function ChatPage() {
                 }}
                 placeholder="Ask Meow anything on the web or check a past date…"
                 aria-label="Message Meow"
-                className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none max-h-[168px] meow-scroll"
+                className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base sm:text-[15px] leading-relaxed text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none max-h-[168px] meow-scroll"
               />
 
               <div className="px-3 pb-2.5 pt-1 flex items-center justify-between gap-3">
@@ -1620,7 +1614,7 @@ export default function ChatPage() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-24 right-5 z-50 px-3.5 py-2 rounded-xl bg-[#0F172A] text-[#F8FAFC] dark:bg-[#F8FAFC] dark:text-[#0F172A] text-xs font-medium shadow-lg animate-meow-fade-up"
+          className="fixed bottom-24 left-4 right-4 sm:left-auto sm:right-5 z-50 px-3.5 py-2 rounded-xl bg-[#0F172A] text-[#F8FAFC] dark:bg-[#F8FAFC] dark:text-[#0F172A] text-xs font-medium text-center sm:text-left shadow-lg animate-meow-fade-up"
         >
           {toast}
         </div>

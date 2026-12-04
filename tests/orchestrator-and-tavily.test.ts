@@ -19,6 +19,8 @@ import {
   shouldPreferHighQuotaModel,
 } from "../src/lib/agent/orchestrator";
 import { ModelProvider, ResolvedModel } from "../src/lib/ports";
+import { resolveTenantFromRequest } from "../src/lib/tenant";
+import { checkRateLimit, resetRateLimits } from "../src/lib/rate-limit";
 
 function streamFromChunks(chunks: Array<Record<string, unknown>>) {
   return new ReadableStream({
@@ -581,4 +583,59 @@ test("executeChatTurnStream synthesizes Step-2 Groq 429 onto Gemini fallback in 
     else process.env.SQLITE_DB_PATH = prevPath;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("AiModelProvider supports Auto Hybrid (with legacy groq coercion) and explicit Gemini routing", () => {
+  const provider = new AiModelProvider();
+
+  const autoRoute = provider.resolveModels({
+    modelProvider: "auto",
+    groqApiKey: "gsk_test",
+    googleApiKey: "AIza_test",
+  });
+  assert.equal(autoRoute.primary?.providerId, "groq");
+  assert.equal(autoRoute.fallback?.providerId, "google");
+
+  // Legacy 'groq' override coerces cleanly into Auto Hybrid instead of locking on 8K TPM
+  const legacyGroqRoute = provider.resolveModels({
+    modelProvider: "groq",
+    groqApiKey: "gsk_test",
+    googleApiKey: "AIza_test",
+  });
+  assert.equal(legacyGroqRoute.primary?.providerId, "groq");
+  assert.equal(legacyGroqRoute.fallback?.providerId, "google");
+
+  const geminiRoute = provider.resolveModels({
+    modelProvider: "google",
+    groqApiKey: "gsk_test",
+    googleApiKey: "AIza_test",
+  });
+  assert.equal(geminiRoute.primary?.providerId, "google");
+  assert.equal(geminiRoute.fallback, null);
+});
+
+test("resolveTenantFromRequest and checkRateLimit isolate anonymous browser tenants cleanly", () => {
+  const firstReq = new Request("https://meow.example.com/api/chat");
+  const firstTenant = resolveTenantFromRequest(firstReq);
+  assert.equal(firstTenant.isNewCookie, true);
+  assert.match(firstTenant.setCookieHeader || "", /^meow_uid=/);
+  assert.match(firstTenant.setCookieHeader || "", /HttpOnly/);
+  assert.match(firstTenant.setCookieHeader || "", /Secure/);
+
+  const secondReq = new Request("http://localhost:3000/api/chat", {
+    headers: { cookie: `meow_uid=${firstTenant.userId}` },
+  });
+  const secondTenant = resolveTenantFromRequest(secondReq);
+  assert.equal(secondTenant.isNewCookie, false);
+  assert.equal(secondTenant.userId, firstTenant.userId);
+
+  resetRateLimits();
+  assert.equal(checkRateLimit("tenant-1", { limit: 2, windowMs: 60_000, nowMs: 1000 }).allowed, true);
+  assert.equal(checkRateLimit("tenant-1", { limit: 2, windowMs: 60_000, nowMs: 2000 }).allowed, true);
+  const blocked = checkRateLimit("tenant-1", { limit: 2, windowMs: 60_000, nowMs: 3000 });
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSec >= 50);
+  // Different tenant stays unaffected
+  assert.equal(checkRateLimit("tenant-2", { limit: 2, windowMs: 60_000, nowMs: 3000 }).allowed, true);
+  resetRateLimits();
 });

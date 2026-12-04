@@ -84,16 +84,25 @@ export function getAllUserFacts(
 /**
  * Fetches chronological message history for a session.
  */
-export function getMessagesBySession(sessionId: string): MessageRecord[] {
+export function getMessagesBySession(sessionId: string, userId?: string): MessageRecord[] {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT id, sessionId, userId, role, content, createdAt, toolInvocations, latencyMs, status, parentUserMessageId
-       FROM messages
-       WHERE sessionId = ?
-       ORDER BY createdAt ASC, rowid ASC`
-    )
-    .all(sessionId) as Array<{
+  const rows = (userId
+    ? db
+        .prepare(
+          `SELECT id, sessionId, userId, role, content, createdAt, toolInvocations, latencyMs, status, parentUserMessageId
+           FROM messages
+           WHERE sessionId = ? AND userId = ?
+           ORDER BY createdAt ASC, rowid ASC`
+        )
+        .all(sessionId, userId)
+    : db
+        .prepare(
+          `SELECT id, sessionId, userId, role, content, createdAt, toolInvocations, latencyMs, status, parentUserMessageId
+           FROM messages
+           WHERE sessionId = ?
+           ORDER BY createdAt ASC, rowid ASC`
+        )
+        .all(sessionId)) as Array<{
     id: string;
     sessionId: string;
     userId?: string;
@@ -172,7 +181,7 @@ export function getAllSessions(userId: string = DEFAULT_USER_ID): Array<{
   return (rows || []).map((r) => {
     const computedTitle =
       r.title?.trim() ||
-      (r.id === "demo-temporal-session"
+      (r.id.startsWith("demo-")
         ? "Demo: Nov 3 / Postgres / 5 CRMs"
         : deriveChatTitle(r.firstUserMessage || r.lastMessage || "New Chat"));
 

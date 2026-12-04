@@ -11,7 +11,7 @@ import { SearchOptions, SearchResult } from "./tavily";
 
 export type { Clock };
 
-export type ProviderId = "groq" | "google" | "openai" | "anthropic";
+export type ProviderId = "groq" | "google";
 
 export interface ResolvedModel {
   model: LanguageModelV1;
@@ -37,7 +37,7 @@ export interface MemorySearchToolParams {
 
 export interface MemoryStore {
   createSession(customId?: string, createdAt?: Date | string, title?: string, userId?: string): void;
-  getMessagesBySession(sessionId: string): MessageRecord[];
+  getMessagesBySession(sessionId: string, userId?: string): MessageRecord[];
   saveUserMessage(params: {
     id: string;
     sessionId: string;
@@ -73,8 +73,6 @@ export interface ModelResolveParams {
   modelProvider?: string;
   groqApiKey?: string;
   googleApiKey?: string;
-  openaiApiKey?: string;
-  anthropicApiKey?: string;
   preferHighQuota?: boolean;
 }
 

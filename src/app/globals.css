@@ -372,3 +372,21 @@
 .dark .meow-prose tbody tr:hover {
   background-color: rgba(30, 41, 59, 0.45);
 }
+
+/* Mobile-only (<640px) typography & table compactness; laptop/desktop remains untouched */
+@media (max-width: 639px) {
+  .meow-prose {
+    font-size: 0.9375rem;
+    line-height: 1.62;
+  }
+  .meow-prose pre {
+    padding: 0.75rem 0.85rem;
+  }
+  .meow-prose table {
+    font-size: 0.8125rem;
+  }
+  .meow-prose thead th,
+  .meow-prose tbody td {
+    padding: 0.48rem 0.58rem;
+  }
+}

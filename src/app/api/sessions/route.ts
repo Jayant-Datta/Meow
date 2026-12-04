@@ -5,63 +5,74 @@ import {
   deleteAllSessions,
   seedDemoTimeline,
 } from "@/lib/db";
+import { systemClock } from "@/lib/temporal/clock";
+import { resolveTenantFromRequest, withTenantCookie } from "@/lib/tenant";
 
 /**
  * GET /api/sessions
- * List all sessions with their message counts and creation dates
+ * List all sessions scoped to the caller's anonymous workspace cookie.
  */
-export async function GET() {
+export async function GET(req: Request) {
+  const tenant = resolveTenantFromRequest(req);
   try {
-    const sessions = getAllSessions();
-    return NextResponse.json({ sessions });
+    const sessions = getAllSessions(tenant.userId);
+    return withTenantCookie(NextResponse.json({ sessions }), tenant);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return withTenantCookie(NextResponse.json({ error: message }, { status: 500 }), tenant);
   }
 }
 
 /**
  * POST /api/sessions
- * Create a new search session or trigger seed demo timeline
+ * Create a new search session or seed a per-tenant demo timeline.
  */
 export async function POST(req: Request) {
+  const tenant = resolveTenantFromRequest(req);
   try {
     const body = await req.json().catch(() => ({}));
     const { action, id } = body;
 
     if (action === "seed") {
-      const result = seedDemoTimeline();
-      return NextResponse.json({
-        success: true,
-        message: "Temporal demo timeline successfully seeded.",
-        sessionId: result.sessionId,
-        count: result.count,
-      });
+      const result = seedDemoTimeline(systemClock, "UTC", tenant.userId);
+      return withTenantCookie(
+        NextResponse.json({
+          success: true,
+          message: "Temporal demo timeline successfully seeded.",
+          sessionId: result.sessionId,
+          count: result.count,
+        }),
+        tenant
+      );
     }
 
-    const newSession = createSession(id);
-    return NextResponse.json({
-      session: {
-        ...newSession,
-        messageCount: 0,
-      },
-    });
+    const newSession = createSession(id, undefined, undefined, systemClock, tenant.userId);
+    return withTenantCookie(
+      NextResponse.json({
+        session: {
+          ...newSession,
+          messageCount: 0,
+        },
+      }),
+      tenant
+    );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return withTenantCookie(NextResponse.json({ error: message }, { status: 500 }), tenant);
   }
 }
 
 /**
  * DELETE /api/sessions
- * Clear all saved sessions, messages, and extracted facts from SQLite
+ * Clear all saved sessions, messages, snapshots, and extracted facts for the current user.
  */
-export async function DELETE() {
+export async function DELETE(req: Request) {
+  const tenant = resolveTenantFromRequest(req);
   try {
-    deleteAllSessions();
-    return NextResponse.json({ success: true });
+    deleteAllSessions(tenant.userId);
+    return withTenantCookie(NextResponse.json({ success: true }), tenant);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return withTenantCookie(NextResponse.json({ error: message }, { status: 500 }), tenant);
   }
 }

@@ -3,9 +3,13 @@ node_modules/
 .pnp
 .pnp.js
 
-# Testing
+# Testing & TypeScript incremental cache
 coverage/
 .test-dist/
+tsconfig.tsbuildinfo
+
+# Local Archives
+*.zip
 
 # Next.js build output
 .next/
