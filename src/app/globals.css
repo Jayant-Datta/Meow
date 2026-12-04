@@ -3,128 +3,372 @@
 @tailwind utilities;
 
 :root {
-  --background: #09090b;
-  --foreground: #f4f4f5;
-  --border-color: #27272a;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --background: #f9fafb;
+  --foreground: #0f172a;
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  overflow-x: hidden;
+.dark {
+  --background: #0b1120;
+  --foreground: #f8fafc;
 }
 
-/* Custom scrollbars */
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    color: var(--foreground);
+    background: var(--background);
+    overflow-x: hidden;
+  }
+
+  .dark body {
+    letter-spacing: 0.006em;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Calm micro-animations — compositor-only, subtle & optimal */
+@keyframes meow-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95%,
+  97% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes meow-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes meow-tail-sway {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes meow-caret {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.animate-meow-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: meow-blink 6.2s ease-in-out infinite;
+}
+
+.animate-meow-fade-up {
+  animation: meow-fade-up 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-meow-tail {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: meow-tail-sway 1.6s ease-in-out infinite;
+}
+
+.animate-meow-caret {
+  animation: meow-caret 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-meow-blink,
+  .animate-meow-fade-up,
+  .animate-meow-tail,
+  .animate-meow-caret {
+    animation: none !important;
+  }
+}
+
+/* Quiet custom scrollbars */
+.meow-scroll::-webkit-scrollbar,
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
+
+.meow-scroll::-webkit-scrollbar-track,
 ::-webkit-scrollbar-track {
-  background: #09090b;
-}
-::-webkit-scrollbar-thumb {
-  background: #27272a;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: transparent;
 }
 
-/* Markdown styling inside assistant responses */
-.prose-dark h1,
-.prose-dark h2,
-.prose-dark h3 {
-  color: #fafafa;
-  font-weight: 600;
-  margin-top: 0.9rem;
-  margin-bottom: 0.4rem;
+.meow-scroll::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.22);
+  border-radius: 9999px;
 }
-.prose-dark h1 {
-  font-size: 1.05rem;
+
+.meow-scroll::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.4);
 }
-.prose-dark h2 {
-  font-size: 0.975rem;
+
+.dark .meow-scroll::-webkit-scrollbar-thumb,
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
 }
-.prose-dark h3 {
-  font-size: 0.9rem;
+
+.dark .meow-scroll::-webkit-scrollbar-thumb:hover,
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.36);
 }
-.prose-dark p {
-  margin-bottom: 0.65rem;
-  line-height: 1.625;
+
+/* Crisp Markdown Prose for Meow Assistant Messages */
+.meow-prose {
+  font-size: 0.96875rem; /* 15.5px */
+  line-height: 1.68;
+  color: #0f172a;
 }
-.prose-dark p:last-child {
+
+.dark .meow-prose {
+  color: #f1f5f9;
+}
+
+.meow-prose > *:first-child {
+  margin-top: 0;
+}
+
+.meow-prose > *:last-child {
   margin-bottom: 0;
 }
-.prose-dark ul {
-  list-style-type: disc;
-  margin-left: 1.25rem;
-  margin-bottom: 0.65rem;
-}
-.prose-dark ol {
-  list-style-type: decimal;
-  margin-left: 1.25rem;
-  margin-bottom: 0.65rem;
-}
-.prose-dark li {
-  margin-bottom: 0.25rem;
-  line-height: 1.55;
-}
-.prose-dark strong {
-  color: #fafafa;
-  font-weight: 600;
-}
-.prose-dark code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  background-color: #18181b;
-  border: 1px solid #27272a;
-  padding: 0.15rem 0.35rem;
-  border-radius: 0.25rem;
-  font-size: 0.85em;
-  color: #38bdf8;
-}
-.prose-dark pre {
-  background-color: #121215;
-  border: 1px solid #27272a;
-  padding: 0.75rem;
-  border-radius: 0.5rem;
-  overflow-x: auto;
+
+.meow-prose p {
+  margin-top: 0.75rem;
   margin-bottom: 0.75rem;
 }
-.prose-dark pre code {
+
+.meow-prose h1,
+.meow-prose h2,
+.meow-prose h3,
+.meow-prose h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.35rem;
+  margin-bottom: 0.55rem;
+  color: #0f172a;
+}
+
+.dark .meow-prose h1,
+.dark .meow-prose h2,
+.dark .meow-prose h3,
+.dark .meow-prose h4 {
+  color: #f8fafc;
+}
+
+.meow-prose h2 {
+  font-size: 1.15rem;
+}
+
+.meow-prose h3 {
+  font-size: 1.02rem;
+}
+
+.meow-prose ul,
+.meow-prose ol {
+  margin-top: 0.65rem;
+  margin-bottom: 0.75rem;
+  padding-left: 1.35rem;
+}
+
+.meow-prose ul {
+  list-style-type: disc;
+}
+
+.meow-prose ol {
+  list-style-type: decimal;
+}
+
+.meow-prose li {
+  margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+
+.meow-prose li::marker {
+  color: #94a3b8;
+}
+
+.meow-prose strong {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.dark .meow-prose strong {
+  color: #ffffff;
+}
+
+.meow-prose a {
+  color: #b46a1e;
+  text-decoration: underline;
+  text-decoration-color: rgba(180, 106, 30, 0.35);
+  text-underline-offset: 3px;
+  transition:
+    color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    text-decoration-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.meow-prose a:hover {
+  color: #925211;
+  text-decoration-color: currentColor;
+}
+
+.dark .meow-prose a {
+  color: #e5a95c;
+  text-decoration-color: rgba(229, 169, 92, 0.35);
+}
+
+.dark .meow-prose a:hover {
+  color: #f3c482;
+}
+
+.meow-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  background-color: #f1f5f9;
+  color: #0f172a;
+  padding: 0.14rem 0.38rem;
+  border-radius: 5px;
+  border: 1px solid #e2e8f0;
+}
+
+.dark .meow-prose code {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+.meow-prose pre {
+  margin-top: 0.9rem;
+  margin-bottom: 0.9rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  overflow-x: auto;
+}
+
+.dark .meow-prose pre {
+  background-color: #0f172a;
+  border-color: #1e293b;
+}
+
+.meow-prose .meow-code-block pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.meow-prose pre code {
   background: transparent;
   border: none;
   padding: 0;
-  color: #e4e4e7;
+  font-size: 0.83rem;
+  line-height: 1.6;
 }
-.prose-dark a {
-  color: #60a5fa;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+
+.meow-prose blockquote {
+  margin: 0.9rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-style: normal;
 }
-.prose-dark a:hover {
-  color: #93c5fd;
+
+.dark .meow-prose blockquote {
+  background-color: #111827;
+  border-color: #1e293b;
+  color: #cbd5e1;
 }
-.prose-dark table {
+
+.meow-prose hr {
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  margin: 1.25rem 0;
+}
+
+.dark .meow-prose hr {
+  border-top-color: #1e293b;
+}
+
+.meow-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0.75rem 0;
-  font-size: 0.8rem;
+  margin: 1rem 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
-.prose-dark th,
-.prose-dark td {
-  border: 1px solid #27272a;
-  padding: 0.45rem 0.65rem;
+
+.meow-prose thead th {
   text-align: left;
-}
-.prose-dark th {
-  background-color: #18181b;
-  color: #fafafa;
   font-weight: 600;
+  font-size: 0.78rem;
+  color: #475569;
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.6rem 0.8rem;
+  white-space: nowrap;
 }
-.prose-dark blockquote {
-  border-left: 3px solid #6366f1;
-  padding-left: 0.75rem;
-  color: #a1a1aa;
-  margin: 0.65rem 0;
+
+.dark .meow-prose thead th {
+  color: #94a3b8;
+  background-color: #111827;
+  border-bottom-color: #1e293b;
+}
+
+.meow-prose tbody td {
+  padding: 0.62rem 0.8rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: top;
+}
+
+.dark .meow-prose tbody td {
+  border-bottom-color: #1e293b;
+}
+
+.meow-prose tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.meow-prose tbody tr:hover {
+  background-color: rgba(241, 245, 249, 0.55);
+}
+
+.dark .meow-prose tbody tr:hover {
+  background-color: rgba(30, 41, 59, 0.45);
 }

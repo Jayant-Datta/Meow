@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { KeyRound, X, Check, ShieldCheck, Cpu } from "lucide-react";
+import { X, Check, CheckCircle2, Info, ShieldCheck } from "lucide-react";
+import { MeowBrandMark } from "./cat-icons";
 
 export interface ApiSettings {
   groqApiKey: string;
@@ -12,18 +13,69 @@ export interface ApiSettings {
   modelProvider: "auto" | "groq" | "google" | "openai" | "anthropic";
 }
 
+export interface ServerConfigSummary {
+  providers?: {
+    groq?: boolean;
+    google?: boolean;
+    openai?: boolean;
+    anthropic?: boolean;
+  };
+  tavily?: boolean;
+  activeAutoProvider?: string;
+}
+
 interface ApiSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (keys: ApiSettings) => void;
   currentSettings: ApiSettings;
+  serverConfig?: ServerConfigSummary | null;
 }
+
+const PROVIDERS: Array<{
+  id: ApiSettings["modelProvider"];
+  label: string;
+  model: string;
+  role: string;
+}> = [
+  {
+    id: "auto",
+    label: "Auto Hybrid",
+    model: "Groq ⇄ Gemini → OpenAI → Claude",
+    role: "Fast Groq routing with automatic Gemini failover and temporal memory.",
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    model: "openai/gpt-oss-120b",
+    role: "Ultra-fast inference (~8,000 TPM free tier).",
+  },
+  {
+    id: "google",
+    label: "Gemini 3.5 Flash Lite",
+    model: "gemini-3.5-flash-lite",
+    role: "Large context window & reliable multi-step tool calling (500/day free).",
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    model: "gpt-4o",
+    role: "General-purpose reasoning and structured tables.",
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic",
+    model: "claude-3-5-sonnet",
+    role: "Thorough synthesis and grounded prose.",
+  },
+];
 
 export function ApiSettingsModal({
   isOpen,
   onClose,
   onSave,
   currentSettings,
+  serverConfig,
 }: ApiSettingsModalProps) {
   const [groqKey, setGroqKey] = useState(currentSettings.groqApiKey);
   const [googleKey, setGoogleKey] = useState(currentSettings.googleApiKey);
@@ -44,7 +96,35 @@ export function ApiSettingsModal({
     setProvider(currentSettings.modelProvider || "auto");
   }, [currentSettings, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
+
+  const isProviderReady = (id: ApiSettings["modelProvider"]): boolean => {
+    if (id === "auto") {
+      return Boolean(
+        groqKey.trim() ||
+          googleKey.trim() ||
+          openaiKey.trim() ||
+          anthropicKey.trim() ||
+          serverConfig?.providers?.groq ||
+          serverConfig?.providers?.google ||
+          serverConfig?.providers?.openai ||
+          serverConfig?.providers?.anthropic
+      );
+    }
+    if (id === "groq") return Boolean(groqKey.trim() || serverConfig?.providers?.groq);
+    if (id === "google") return Boolean(googleKey.trim() || serverConfig?.providers?.google);
+    if (id === "openai") return Boolean(openaiKey.trim() || serverConfig?.providers?.openai);
+    return Boolean(anthropicKey.trim() || serverConfig?.providers?.anthropic);
+  };
 
   const handleSave = () => {
     onSave({
@@ -59,209 +139,226 @@ export function ApiSettingsModal({
     setTimeout(() => {
       setSavedBadge(false);
       onClose();
-    }, 500);
+    }, 400);
   };
 
+  const inputClassName =
+    "w-full px-3 py-2 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120]/80 border border-[#E2E8F0] dark:border-[#1E293B] text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#C67D2E] dark:focus:border-[#E5A95C] font-mono text-xs transition-colors";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-      <div className="w-full max-w-lg rounded-xl border border-zinc-800 bg-[#121215] shadow-2xl overflow-hidden font-sans">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800 bg-[#18181c]">
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-indigo-400" />
-            <h3 className="font-semibold text-sm text-zinc-100">
-              API Keys &amp; Model Configuration
-            </h3>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="provider-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
+      <div
+        onClick={onClose}
+        aria-hidden="true"
+        className="fixed inset-0 bg-[#0F172A]/35 dark:bg-[#020617]/70 backdrop-blur-[2px]"
+      />
+
+      <div className="relative z-10 w-full max-w-lg rounded-2xl bg-[#FFFFFF] dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] shadow-xl animate-meow-fade-up overflow-hidden flex flex-col max-h-[88vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-[#E2E8F0] dark:border-[#1E293B] shrink-0">
+          <div className="flex items-center gap-2.5">
+            <MeowBrandMark className="w-5 h-5 text-[#0F172A] dark:text-[#F8FAFC]" />
+            <h2
+              id="provider-modal-title"
+              className="font-display text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC]"
+            >
+              Model Routing &amp; API Keys
+            </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-zinc-400 hover:text-zinc-200 p-1 rounded hover:bg-zinc-800 transition-colors"
+            aria-label="Close modal"
+            className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] dark:hover:bg-[#1E293B] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
-          <div className="p-3 rounded-lg border border-indigo-500/20 bg-indigo-950/20 text-indigo-300 leading-relaxed">
-            <div className="flex items-center gap-1.5 font-semibold text-indigo-200 mb-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Environment or Browser Keys</span>
+        {/* Scrollable Body */}
+        <div className="p-5 space-y-4 overflow-y-auto meow-scroll">
+          {serverConfig?.activeAutoProvider && (
+            <div className="flex items-center justify-between gap-3 text-xs text-[#475569] dark:text-[#94A3B8]">
+              <span>Active server auto route</span>
+              <span className="font-mono text-[11px] text-[#0F172A] dark:text-[#F1F5F9]">
+                {serverConfig.activeAutoProvider}
+              </span>
             </div>
-            Keys in <code>.env</code> load automatically on the server. Values entered here override <code>.env</code> for testing.
-          </div>
+          )}
 
-          <div>
-            <label className="block font-medium text-zinc-300 mb-1.5">
-              Active LLM Provider:
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setProvider("auto")}
-                className={`col-span-2 py-2 px-3 rounded border text-left flex items-center justify-between transition-colors ${
-                  provider === "auto"
-                    ? "border-indigo-500 bg-indigo-950/30 text-indigo-200"
-                    : "border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700"
-                }`}
-              >
-                <div>
-                  <div className="font-semibold text-xs">Auto-Detect (.env)</div>
-                  <div className="text-[10px] text-zinc-400">
-                    Groq → Gemini 3.1 Flash Lite → OpenAI → Claude
+          {/* Provider Selection */}
+          <div className="space-y-2" role="radiogroup" aria-label="Model provider override">
+            {PROVIDERS.map((item) => {
+              const selected = provider === item.id;
+              const ready = isProviderReady(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setProvider(item.id)}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C67D2E]/50 ${
+                    selected
+                      ? "border-[#C67D2E] bg-[#C67D2E]/[0.05] dark:border-[#E5A95C] dark:bg-[#E5A95C]/[0.07]"
+                      : "border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#CBD5E1] dark:hover:border-[#334155] bg-[#FFFFFF] dark:bg-[#0B1120]/50"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] whitespace-nowrap">
+                        {item.label}
+                      </span>
+                      <span className="text-[#94A3B8]" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="text-xs font-mono text-[#64748B] dark:text-[#94A3B8] truncate">
+                        {item.model}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
+                          ready
+                            ? "text-[#16A34A] dark:text-[#4ADE80]"
+                            : "text-[#64748B] dark:text-[#94A3B8]"
+                        }`}
+                      >
+                        {ready ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <Info className="w-3.5 h-3.5" />
+                        )}
+                        <span>{ready ? "Ready" : "Key needed"}</span>
+                      </span>
+
+                      <span
+                        className={`w-4 h-4 rounded-full flex items-center justify-center border ${
+                          selected
+                            ? "bg-[#C67D2E] border-[#C67D2E] dark:bg-[#E5A95C] dark:border-[#E5A95C] text-white dark:text-[#0B1120]"
+                            : "border-[#CBD5E1] dark:border-[#334155]"
+                        }`}
+                      >
+                        {selected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                {provider === "auto" && <Cpu className="w-3.5 h-3.5 text-indigo-400 shrink-0" />}
-              </button>
+                  <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                    {item.role}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
 
-              <button
-                type="button"
-                onClick={() => setProvider("groq")}
-                className={`py-2 px-3 rounded border text-left flex items-center justify-between transition-colors ${
-                  provider === "groq"
-                    ? "border-orange-500 bg-orange-950/30 text-orange-200"
-                    : "border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700"
-                }`}
-              >
-                <div>
-                  <div className="font-semibold text-xs">Groq (GPT-OSS 120B)</div>
-                  <div className="text-[10px] text-zinc-400">Fastest free (~1,000/day)</div>
-                </div>
-                {provider === "groq" && <Cpu className="w-3.5 h-3.5 text-orange-400 shrink-0" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setProvider("google")}
-                className={`py-2 px-3 rounded border text-left flex items-center justify-between transition-colors ${
-                  provider === "google"
-                    ? "border-sky-500 bg-sky-950/30 text-sky-200"
-                    : "border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700"
-                }`}
-              >
-                <div>
-                  <div className="font-semibold text-xs">Gemini 3.1 Flash Lite</div>
-                  <div className="text-[10px] text-zinc-400">Free tier (500/day)</div>
-                </div>
-                {provider === "google" && <Cpu className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setProvider("openai")}
-                className={`py-2 px-3 rounded border text-left flex items-center justify-between transition-colors ${
-                  provider === "openai"
-                    ? "border-emerald-500 bg-emerald-950/30 text-emerald-200"
-                    : "border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700"
-                }`}
-              >
-                <div>
-                  <div className="font-semibold text-xs">OpenAI GPT-4o</div>
-                  <div className="text-[10px] text-zinc-400">Paid API credits</div>
-                </div>
-                {provider === "openai" && <Cpu className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setProvider("anthropic")}
-                className={`py-2 px-3 rounded border text-left flex items-center justify-between transition-colors ${
-                  provider === "anthropic"
-                    ? "border-purple-500 bg-purple-950/30 text-purple-200"
-                    : "border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700"
-                }`}
-              >
-                <div>
-                  <div className="font-semibold text-xs">Claude 3.5 Sonnet</div>
-                  <div className="text-[10px] text-zinc-400">Paid API credits</div>
-                </div>
-                {provider === "anthropic" && <Cpu className="w-3.5 h-3.5 text-purple-400 shrink-0" />}
-              </button>
+          {/* Info strip for browser key overrides */}
+          <div className="px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1120]/50 text-xs text-[#475569] dark:text-[#94A3B8] leading-relaxed">
+            <div className="flex items-center gap-1.5 font-medium text-[#0F172A] dark:text-[#F8FAFC] mb-0.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#C67D2E] dark:text-[#E5A95C]" />
+              <span>Optional Browser Key Overrides</span>
             </div>
+            Server keys in <code className="font-mono">.env</code> load automatically. Keys
+            entered below override <code className="font-mono">.env</code> for this browser.
           </div>
 
-          <div>
-            <label className="block font-medium text-zinc-300 mb-1">
-              Groq API Key (Free &amp; fastest at console.groq.com):
-            </label>
-            <input
-              type="password"
-              placeholder="gsk_..."
-              value={groqKey}
-              onChange={(e) => setGroqKey(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-hidden focus:border-indigo-500 font-mono text-xs"
-            />
-          </div>
+          {/* Key inputs */}
+          <div className="space-y-3 text-xs">
+            <div>
+              <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
+                Groq API Key
+              </label>
+              <input
+                type="password"
+                placeholder="gsk_..."
+                value={groqKey}
+                onChange={(e) => setGroqKey(e.target.value)}
+                className={inputClassName}
+              />
+            </div>
 
-          <div>
-            <label className="block font-medium text-zinc-300 mb-1">
-              Google Gemini API Key (500/day free at aistudio.google.com):
-            </label>
-            <input
-              type="password"
-              placeholder="AIza..."
-              value={googleKey}
-              onChange={(e) => setGoogleKey(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-hidden focus:border-indigo-500 font-mono text-xs"
-            />
-          </div>
+            <div>
+              <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
+                Google Gemini API Key
+              </label>
+              <input
+                type="password"
+                placeholder="AIza..."
+                value={googleKey}
+                onChange={(e) => setGoogleKey(e.target.value)}
+                className={inputClassName}
+              />
+            </div>
 
-          <div>
-            <label className="block font-medium text-zinc-300 mb-1">
-              Tavily API Key (Required for Web Search):
-            </label>
-            <input
-              type="password"
-              placeholder="tvly-..."
-              value={tavilyKey}
-              onChange={(e) => setTavilyKey(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-hidden focus:border-indigo-500 font-mono text-xs"
-            />
-          </div>
+            <div>
+              <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
+                Tavily API Key (Web Search)
+              </label>
+              <input
+                type="password"
+                placeholder="tvly-..."
+                value={tavilyKey}
+                onChange={(e) => setTavilyKey(e.target.value)}
+                className={inputClassName}
+              />
+            </div>
 
-          <div>
-            <label className="block font-medium text-zinc-300 mb-1">
-              OpenAI API Key (for GPT-4o):
-            </label>
-            <input
-              type="password"
-              placeholder="sk-proj-..."
-              value={openaiKey}
-              onChange={(e) => setOpenaiKey(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-hidden focus:border-indigo-500 font-mono text-xs"
-            />
-          </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
+                  OpenAI API Key
+                </label>
+                <input
+                  type="password"
+                  placeholder="sk-proj-..."
+                  value={openaiKey}
+                  onChange={(e) => setOpenaiKey(e.target.value)}
+                  className={inputClassName}
+                />
+              </div>
 
-          <div>
-            <label className="block font-medium text-zinc-300 mb-1">
-              Anthropic API Key (for Claude 3.5 Sonnet):
-            </label>
-            <input
-              type="password"
-              placeholder="sk-ant-..."
-              value={anthropicKey}
-              onChange={(e) => setAnthropicKey(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-200 placeholder-zinc-600 focus:outline-hidden focus:border-indigo-500 font-mono text-xs"
-            />
+              <div>
+                <label className="block font-medium text-[#334155] dark:text-[#CBD5E1] mb-1">
+                  Anthropic API Key
+                </label>
+                <input
+                  type="password"
+                  placeholder="sk-ant-..."
+                  value={anthropicKey}
+                  onChange={(e) => setAnthropicKey(e.target.value)}
+                  className={inputClassName}
+                />
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-zinc-800 bg-[#18181c]">
+        {/* Footer */}
+        <div className="px-5 py-3 bg-[#F8FAFC] dark:bg-[#0B1120]/60 border-t border-[#E2E8F0] dark:border-[#1E293B] flex items-center justify-end gap-2 shrink-0">
           <button
+            type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 transition-colors text-xs"
+            className="px-3.5 py-2 rounded-xl text-xs font-medium text-[#475569] hover:text-[#0F172A] hover:bg-[#E2E8F0]/60 dark:text-[#94A3B8] dark:hover:text-[#F8FAFC] dark:hover:bg-[#1E293B] transition-colors whitespace-nowrap"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleSave}
-            className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition-colors text-xs flex items-center gap-1.5"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-[#C67D2E] text-[#FFFFFF] hover:bg-[#AE6B24] dark:bg-[#E5A95C] dark:text-[#0B1120] dark:hover:bg-[#EEBC79] transition-colors duration-150 whitespace-nowrap"
           >
             {savedBadge ? (
               <>
-                <Check className="w-3.5 h-3.5 text-emerald-300" />
-                <span>Saved!</span>
+                <Check className="w-3.5 h-3.5" />
+                <span>Saved</span>
               </>
             ) : (
-              <span>Save Configuration</span>
+              <span>Save &amp; Apply</span>
             )}
           </button>
         </div>

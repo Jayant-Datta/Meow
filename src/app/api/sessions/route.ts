@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   getAllSessions,
   createSession,
+  deleteAllSessions,
   seedDemoTimeline,
 } from "@/lib/db";
 
@@ -45,6 +46,20 @@ export async function POST(req: Request) {
         messageCount: 0,
       },
     });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+/**
+ * DELETE /api/sessions
+ * Clear all saved sessions, messages, and extracted facts from SQLite
+ */
+export async function DELETE() {
+  try {
+    deleteAllSessions();
+    return NextResponse.json({ success: true });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 500 });

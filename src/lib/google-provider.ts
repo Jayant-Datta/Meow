@@ -1,15 +1,52 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 
-const GOOGLE_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3-flash-preview"];
+// Verified working Google models on standard Gemini API (avoid hanging 3.8-flash / 3.5-flash)
+const GOOGLE_FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3-flash-preview"];
+const INITIAL_HEADERS_TIMEOUT_MS = 5_000;
+
+async function fetchWithHeaderTimeout(
+  url: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error("Google API initial response timeout")),
+    INITIAL_HEADERS_TIMEOUT_MS
+  );
+
+  const parentSignal = init?.signal;
+  const onParentAbort = () => controller.abort(parentSignal?.reason);
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort(parentSignal.reason);
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
+
+  try {
+    const resp = await fetch(url, { ...init, signal: controller.signal });
+    clearTimeout(timer);
+    return resp;
+  } catch (err) {
+    clearTimeout(timer);
+    if (parentSignal && !parentSignal.aborted) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+    throw err;
+  }
+}
 
 /**
- * Creates a Google Generative AI provider configured for Gemini 3+/4 models.
+ * Creates a Google Generative AI provider configured for Gemini 3+ models.
+ * - Uses `gemini-3.5-flash-lite` by default for fast tool/SSE latency.
  * - Preserves `thoughtSignature` metadata on functionCall parts across multi-step tools.
- * - Automatically fails over from the primary model on transient 429/503 responses.
+ * - Fails over fast (5s header timeout) on 429/503/404 or hanging upstream headers.
  */
 export function createThoughtSignatureGoogleProvider(
   apiKey: string,
-  primaryModelId = "gemini-3.1-flash-lite"
+  primaryModelId = "gemini-3.5-flash-lite"
 ) {
   const signatureCache = new Map<string, string>();
   const keyOf = (fc: { name?: string; args?: unknown }) =>
@@ -38,24 +75,53 @@ export function createThoughtSignatureGoogleProvider(
       }
     }
 
-    let resp = await fetch(url, init);
     const urlStr = typeof url === "string" ? url : url.toString();
+    let resp: Response | null = null;
+    let primaryError: unknown = null;
 
-    // Fast model failover when primary Gemini model hits 429 or 503
-    if ((resp.status === 429 || resp.status === 503) && urlStr.includes(`/models/${primaryModelId}:`)) {
+    try {
+      resp = await fetchWithHeaderTimeout(url, init);
+    } catch (err) {
+      primaryError = err;
+    }
+
+    const needsFailover =
+      !resp ||
+      resp.status === 429 ||
+      resp.status === 503 ||
+      resp.status === 404;
+
+    if (needsFailover && urlStr.includes(`/models/${primaryModelId}:`)) {
+      console.warn(
+        `[Google Provider] Primary '${primaryModelId}' failed (${resp ? `HTTP ${resp.status}` : primaryError instanceof Error ? primaryError.message : "error"}); failing over.`
+      );
       for (const fallbackModel of GOOGLE_FALLBACK_MODELS) {
         if (fallbackModel === primaryModelId) continue;
         const fallbackUrl = urlStr.replace(
           `/models/${primaryModelId}:`,
           `/models/${fallbackModel}:`
         );
-        const fallbackResp = await fetch(fallbackUrl, init);
-        if (fallbackResp.ok || (fallbackResp.status !== 429 && fallbackResp.status !== 503)) {
+        try {
+          const fallbackResp = await fetchWithHeaderTimeout(fallbackUrl, init);
           resp = fallbackResp;
-          break;
+          if (
+            fallbackResp.ok ||
+            (fallbackResp.status !== 429 &&
+              fallbackResp.status !== 503 &&
+              fallbackResp.status !== 404)
+          ) {
+            break;
+          }
+        } catch (err) {
+          primaryError = err;
         }
-        resp = fallbackResp;
       }
+    }
+
+    if (!resp) {
+      throw primaryError instanceof Error
+        ? primaryError
+        : new Error("Google Generative AI request failed.");
     }
 
     if (!resp.body) return resp;
