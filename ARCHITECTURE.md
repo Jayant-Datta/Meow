@@ -57,3 +57,45 @@ src/
     ├── tavily.ts                             # Tavily REST wrapper with startDate auto-relax & compact mode
     └── google-provider.ts                    # 5s initial header timeout + thoughtSignature preservation + fallback chain
 ```
+
+---
+
+## 3. End-to-End Request Lifecycle
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as Client (page.tsx)
+    participant API as POST /api/chat (route.ts)
+    participant Orch as Orchestrator (orchestrator.ts)
+    participant Temp as Temporal Engine (Clock + TZ)
+    participant DB as SqliteMemoryStore (SQLite + Snapshots)
+    participant LLM as ModelProvider (Groq / Gemini)
+    participant Search as TavilySearchProvider
+
+    User->>UI: Submits prompt (sends browser IANA timeZone)
+    UI->>API: POST { messages, sessionId, timeZone, modelProvider } + meow_uid cookie
+    API->>API: Resolve meow_uid cookie & check 30/10m shared-key rate guard
+    API->>Orch: executeChatTurnStream(input, abortSignal, deps)
+    Orch->>DB: Reuse retry/regenerate row or save user turn (status='pending', userId)
+    Orch->>Temp: detectExactDateRecallIntent(query, clock.now(), timeZone)
+    opt Explicit date or weekday referenced
+        Orch->>DB: findCrossChatMemoriesByDates (local day -> UTC bounds + answer_snapshots)
+    end
+    Orch->>Orch: Inject facts & past chats inside <untrusted_historical_data> (outside system)
+    Orch->>LLM: Lightweight -> Groq (failover to Gemini on 429); heavy/delta -> Gemini
+    opt Live web verification or search needed
+        LLM->>Search: webSearch(query, startDate?, compact?)
+        Search-->>LLM: Trimmed snippets + URLs (auto-relaxes empty start_date once)
+    end
+    opt General or older cross-chat recall needed
+        LLM->>DB: searchMemory(mode='catalog') -> itemCount, totalInWindow, truncated
+        LLM->>DB: searchMemory(mode='read'|'search') -> turns + FTS5 + snapshots
+    end
+    alt Completed
+        Orch->>DB: Save assistant (parentUserMessageId, toolInvocations, snapshot) & status='complete'
+    else Stop clicked or mid-stream error
+        Orch->>DB: Mark pending user turn 'cancelled' or 'error' + emit classified stream error
+    end
+```

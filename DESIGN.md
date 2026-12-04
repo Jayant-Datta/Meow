@@ -6,6 +6,16 @@
 
 The codebase isolates HTTP transport, agent orchestration, external APIs, and SQLite behind small typed interfaces (**ports**) in [src/lib/ports.ts](./src/lib/ports.ts):
 
+```mermaid
+flowchart LR
+    UI["Client UI (Browser TZ)"] -->|"POST /api/chat + meow_uid"| API["chat/route.ts + Rate Guard"]
+    API -->|"Typed Ports + Clock"| Orch["orchestrator.ts"]
+    Orch -->|"Auto Hybrid (Groq / Gemini)"| LLM["AiModelProvider"]
+    Orch -->|"webSearch (startDate)"| Web["Tavily REST /search"]
+    Orch -->|"searchMemory (catalog / FTS5)"| DB["SqliteMemoryStore (WAL)"]
+    Orch -->|"Save claims + asOfLocalDate"| DB
+```
+
 | Layer | Owns | Allowed Dependencies |
 | :--- | :--- | :--- |
 | **HTTP Route** ([route.ts](./src/app/api/chat/route.ts)) | Request parsing, anonymous `meow_uid` cookie tenancy, per-user rate limit, adapter wiring, SSE `Response` | Orchestrator + Adapters + Tenant/RateLimit |
